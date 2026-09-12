@@ -3032,26 +3032,30 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             @TargetApi(Build.VERSION_CODES.S)
             @Override
             public void run() {
-                LightState lightState = new LightState.Builder().setColor(ledArgbValue).build();
+                try {
+                    LightState lightState = new LightState.Builder().setColor(ledArgbValue).build();
 
-                // Set the RGB value for each RGB-controllable LED on the device
-                boolean hasRgbLight = false;
-                LightsRequest.Builder lightsRequestBuilder = new LightsRequest.Builder();
-                for (Light light : inputDevice.getLightsManager().getLights()) {
-                    if (light.hasRgbControl()) {
-                        lightsRequestBuilder.addLight(light, lightState);
-                        hasRgbLight = true;
-                    }
-                }
-
-                if (hasRgbLight) {
-                    // Create a new light session if one doesn't already exist
-                    if (lightsSession == null) {
-                        lightsSession = inputDevice.getLightsManager().openSession();
+                    // Set the RGB value for each RGB-controllable LED on the device
+                    boolean hasRgbLight = false;
+                    LightsRequest.Builder lightsRequestBuilder = new LightsRequest.Builder();
+                    for (Light light : inputDevice.getLightsManager().getLights()) {
+                        if (light.hasRgbControl()) {
+                            lightsRequestBuilder.addLight(light, lightState);
+                            hasRgbLight = true;
+                        }
                     }
 
-                    // Apply the LED changes
-                    lightsSession.requestLights(lightsRequestBuilder.build());
+                    if (hasRgbLight) {
+                        // Create a new light session if one doesn't already exist
+                        if (lightsSession == null) {
+                            lightsSession = inputDevice.getLightsManager().openSession();
+                        }
+
+                        // Apply the LED changes
+                        lightsSession.requestLights(lightsRequestBuilder.build());
+                    }
+                } catch (RuntimeException e) {
+                    LimeLog.warning("Failed to update controller LED state: " + e.getMessage());
                 }
             }
         };

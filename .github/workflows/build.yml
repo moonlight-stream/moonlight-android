@@ -1,0 +1,24 @@
+name: build-apk
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleNonRootDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moonlight-debug-apk
+          path: app/build/outputs/apk/nonRoot/debug/*.apk

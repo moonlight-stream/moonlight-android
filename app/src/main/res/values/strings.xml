@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Shortcut strings -->
+	<string name="accessibility_label">Moonlight physical keyboard</string>
+	<string name="accessibility_description">Forwards physical keyboard keys (Win, Alt+Tab, Ctrl+Space) to the streaming host while Moonlight is in the foreground.</string>
+    
+	<!-- Shortcut strings -->
     <string name="scut_deleted_pc">PC deleted</string>
     <string name="scut_not_paired">PC not paired</string>
     <string name="scut_pc_not_found">PC not found</string>

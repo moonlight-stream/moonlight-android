@@ -272,4 +272,7 @@
 \nNot: Bu seçeneğin etkinleştirilmesi, oyun kumandanızın ana bilgisayarda PlayStation denetleyicisi olarak görünmesine neden olabilir.</string>
     <string name="title_enable_perf_overlay">Akış sırasında performans istatistiklerini göster</string>
     <string name="summary_enable_perf_overlay">Akış sırasında gerçek zamanlı akış performansı bilgilerini görüntüleyin</string>
+    <string name="title_show_guide_button">Kılavuz Düğmesini Göster</string>
+    <string name="summary_show_guide_button">Kılavuz düğmesini ekranda göster</string>
+    <string name="local_network_rationale">Moonlight\'ın yakındaki ana bilgisayarlarla iletişim kurabilmesi için yerel ağ izinleri gerekir</string>
 </resources>

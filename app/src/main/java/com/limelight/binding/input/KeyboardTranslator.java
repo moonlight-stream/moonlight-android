@@ -73,7 +73,10 @@ public class KeyboardTranslator implements InputManager.InputDeviceListener {
 
             for (int i = 0; i <= maxKeyCode; i++) {
                 int deviceKeyCode = device.getKeyCodeForKeyLocation(i);
-                if (deviceKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
+                // Vendor keyboards (e.g. HONOR, Lenovo) can report key codes above
+                // KeyEvent.getMaxKeyCode() for their extra keys. Skip those instead
+                // of indexing past the end of the table.
+                if (deviceKeyCode > KeyEvent.KEYCODE_UNKNOWN && deviceKeyCode <= maxKeyCode) {
                     deviceKeyCodeToQwertyKeyCode[deviceKeyCode] = i;
                 }
             }
@@ -85,7 +88,7 @@ public class KeyboardTranslator implements InputManager.InputDeviceListener {
         }
 
         public int getQwertyKeyCodeForDeviceKeyCode(int deviceKeyCode) {
-            if (deviceKeyCode > KeyEvent.getMaxKeyCode()) {
+            if (deviceKeyCode < 0 || deviceKeyCode >= deviceKeyCodeToQwertyKeyCode.length) {
                 return KeyEvent.KEYCODE_UNKNOWN;
             }
 

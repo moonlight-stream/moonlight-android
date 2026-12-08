@@ -1,0 +1,15 @@
+<resources>
+    <string name="macro_enable">启用 M 连发按钮</string>
+    <string name="macro_configure">配置 M 连发序列</string>
+    <string name="macro_title">M 连发按钮</string>
+    <string name="macro_summary">设置 M 依次触发的按键、按住时间和松开后的等待时间。</string>
+    <string name="macro_help">按住 M，从第一步开始依次循环；松手立即停止。M 只在完整屏幕手柄上显示。</string>
+    <string name="macro_step_number">第 %1$d 步</string>
+    <string name="macro_key">手柄按键</string>
+    <string name="macro_hold">按住（毫秒）</string>
+    <string name="macro_wait">松开后等待（毫秒）</string>
+    <string name="macro_add">添加一步</string>
+    <string name="macro_remove">删除</string>
+    <string name="macro_save">保存</string>
+    <string name="macro_time_range">请输入 %1$d 至 %2$d 毫秒</string>
+</resources>

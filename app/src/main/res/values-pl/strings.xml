@@ -272,4 +272,7 @@
     <string name="videoformat_auto">Automatycznie (zalecane)</string>
     <string name="videoformat_av1always">Preferowany AV1 (eksperymentalny)</string>
     <string name="summary_setup_guide">Wyświetl instrukcje, jak skonfigurować komputer do gier do streamowania</string>
+    <string name="title_show_guide_button">Pokaż przycisk przewodnika</string>
+    <string name="summary_show_guide_button">Pokazuj przycisk przewodnika na ekranie</string>
+    <string name="local_network_rationale">Moonlight potrzebuje uprawnień do sieci lokalnej, aby komunikować się z hostami w pobliżu</string>
 </resources>

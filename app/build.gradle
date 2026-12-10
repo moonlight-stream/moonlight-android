@@ -1,4 +1,97 @@
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.util.zip.ZipInputStream
+
 apply plugin: 'com.android.application'
+
+def DEPS_ORGANIZATION = "moonlight-stream"
+def DEPS_REPO = "moonlight-mobile-deps"
+def DEPS_TAG = "v1"
+def DEPS_ASSET = "moonlight-android-deps.zip"
+
+abstract class DownloadPrebuiltDepsTask extends DefaultTask {
+    @Input
+    abstract Property<String> getDepsTag()
+
+    @Input
+    abstract Property<String> getDepsUrl()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void downloadAndExtract() {
+        Path destDir = outputDir.get().asFile.toPath().toAbsolutePath().normalize()
+        String url = depsUrl.get()
+        Path tempZip = Files.createTempFile("moonlight-android-deps-", ".zip")
+
+        try {
+            logger.lifecycle("Downloading ${url}...")
+            HttpClient client = HttpClient.newBuilder()
+                    .followRedirects(HttpClient.Redirect.NORMAL)
+                    .build()
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .GET()
+                    .build()
+            HttpResponse<Path> response = client.send(request, HttpResponse.BodyHandlers.ofFile(tempZip))
+            if (response.statusCode() != 200) {
+                throw new GradleException("Failed to download prebuilt dependencies from ${url} (HTTP ${response.statusCode()})")
+            }
+
+            if (Files.exists(destDir)) {
+                logger.lifecycle("Cleaning target directory...")
+                destDir.toFile().deleteDir()
+            }
+            Files.createDirectories(destDir)
+
+            logger.lifecycle("Extracting prebuilt dependencies...")
+            Files.newInputStream(tempZip).withCloseable { fis ->
+                new ZipInputStream(fis).withCloseable { zis ->
+                    def entry
+                    while ((entry = zis.nextEntry) != null) {
+                        Path entryPath = destDir.resolve(entry.name).normalize()
+                        if (!entryPath.startsWith(destDir)) {
+                            throw new GradleException("Invalid zip entry path: ${entry.name}")
+                        }
+                        if (entry.isDirectory()) {
+                            Files.createDirectories(entryPath)
+                        } else {
+                            if (entryPath.parent != null) {
+                                Files.createDirectories(entryPath.parent)
+                            }
+                            Files.copy(zis, entryPath, StandardCopyOption.REPLACE_EXISTING)
+                        }
+                        zis.closeEntry()
+                    }
+                }
+            }
+            logger.lifecycle("Prebuilt dependencies successfully deployed (${depsTag.get()})")
+        } finally {
+            Files.deleteIfExists(tempZip)
+        }
+    }
+}
+
+def setupDeps = tasks.register("setupDeps", DownloadPrebuiltDepsTask) {
+    depsTag.set(DEPS_TAG)
+    depsUrl.set("https://github.com/${DEPS_ORGANIZATION}/${DEPS_REPO}/releases/download/${DEPS_TAG}/${DEPS_ASSET}")
+    outputDir.set(rootProject.layout.projectDirectory.dir("libs"))
+}
+
+tasks.configureEach { task ->
+    if (task.name == "preBuild" ||
+        task.name.startsWith("configureNdkBuild") ||
+        task.name.startsWith("buildNdkBuild") ||
+        task.name.startsWith("externalNativeBuild")) {
+        task.dependsOn(setupDeps)
+    }
+}
 
 android {
     ndkVersion "29.0.14206865"

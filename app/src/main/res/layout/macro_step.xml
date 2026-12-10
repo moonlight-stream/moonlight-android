@@ -1,0 +1,22 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingTop="8dp" android:paddingBottom="8dp">
+    <TextView android:id="@+id/macro_number" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textStyle="bold" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+        <Spinner android:id="@+id/macro_key" android:contentDescription="@string/macro_key"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" />
+        <Button android:id="@+id/macro_remove" android:text="@string/macro_remove"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/macro_hold" android:labelFor="@id/macro_hold_time" />
+            <EditText android:id="@+id/macro_hold_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:inputType="number" android:selectAllOnFocus="true" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/macro_wait" android:labelFor="@id/macro_wait_time" />
+            <EditText android:id="@+id/macro_wait_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:inputType="number" android:selectAllOnFocus="true" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

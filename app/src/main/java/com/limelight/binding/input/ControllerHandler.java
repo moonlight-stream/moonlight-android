@@ -858,6 +858,13 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                         context.usesLinuxGamepadStandardFaceButtons = true;
                     }
                 }
+                else if (dev.getVendorId() == 0x1b1c && // Corsair
+                             (dev.getProductId() == 0x3a05 || // SCUF Envision Pro V2 - USB
+                              dev.getProductId() == 0x3a08)) // SCUF Envision Pro V2 - Wireless receiver
+                {
+                    LimeLog.info("Detected SCUF Envision Pro V2");
+                    context.isScufEnvision = true;
+                }
 
                 if (context.isNonStandardDualShock4) {
                     // The old DS4 driver uses RX and RY for triggers
@@ -867,6 +874,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                     // DS4 has Select and Mode buttons (possibly mapped non-standard)
                     context.hasSelect = true;
                     context.hasMode = true;
+                }
+                else if (context.isScufEnvision) {
+                    // The Envision is a generic HID gamepad that uses RX and RY for triggers.
+                    // The right stick is on Z and RZ, which will be picked up below.
+                    context.leftTriggerAxis = MotionEvent.AXIS_RX;
+                    context.rightTriggerAxis = MotionEvent.AXIS_RY;
                 }
                 else {
                     // If it's not a non-standard DS4 controller, it's probably an Xbox controller or
@@ -1493,6 +1506,32 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 case 265:
                 case 267:
                     return KeyEvent.KEYCODE_BUTTON_SELECT;
+            }
+        }
+        else if (context.isScufEnvision) {
+            // The Envision numbers its HID buttons sequentially, which
+            // doesn't match the order that Android's Generic.kl expects.
+            switch (event.getScanCode()) {
+                case 306:
+                    return KeyEvent.KEYCODE_BUTTON_X;
+                case 307:
+                    return KeyEvent.KEYCODE_BUTTON_Y;
+                case 308:
+                    return KeyEvent.KEYCODE_BUTTON_L1;
+                case 309:
+                    return KeyEvent.KEYCODE_BUTTON_R1;
+                case 310:
+                    return KeyEvent.KEYCODE_BUTTON_SELECT;
+                case 311:
+                    return KeyEvent.KEYCODE_BUTTON_START;
+                case 312:
+                    return KeyEvent.KEYCODE_BUTTON_THUMBL;
+                case 313:
+                    return KeyEvent.KEYCODE_BUTTON_THUMBR;
+                case 314:
+                    return KeyEvent.KEYCODE_BUTTON_MODE;
+                default:
+                    // Other buttons are mapped correctly
             }
         }
 
@@ -2980,6 +3019,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public boolean usesLinuxGamepadStandardFaceButtons;
         public boolean isNonStandardXboxBtController;
         public boolean isServal;
+        public boolean isScufEnvision;
         public boolean backIsStart;
         public boolean modeIsSelect;
         public boolean searchIsMode;

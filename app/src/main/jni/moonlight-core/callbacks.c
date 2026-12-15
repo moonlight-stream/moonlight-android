@@ -77,8 +77,11 @@ JNIEnv* GetThreadEnv(void) {
     return env;
 }
 
+void BridgeClLogMessage(const char* format, ...);
+
 JNIEXPORT void JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
+    LiSetLoggingCallback(BridgeClLogMessage);
     (*env)->GetJavaVM(env, &JVM);
     GlobalBridgeClass = (*env)->NewGlobalRef(env, (*env)->FindClass(env, "com/limelight/nvstream/jni/MoonBridge"));
     BridgeDrSetupMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrSetup", "(IIII)I");
@@ -419,7 +422,6 @@ static CONNECTION_LISTENER_CALLBACKS BridgeConnListenerCallbacks = {
         .stageFailed = BridgeClStageFailed,
         .connectionStarted = BridgeClConnectionStarted,
         .connectionTerminated = BridgeClConnectionTerminated,
-        .logMessage = BridgeClLogMessage,
         .rumble = BridgeClRumble,
         .connectionStatusUpdate = BridgeClConnectionStatusUpdate,
         .setHdrMode = BridgeClSetHdrMode,

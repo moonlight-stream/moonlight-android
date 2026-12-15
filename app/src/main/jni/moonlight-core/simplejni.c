@@ -4,6 +4,8 @@
 #include <android/log.h>
 
 #include <arpa/inet.h>
+#include <limits.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "minisdl.h"
@@ -270,4 +272,222 @@ JNIEXPORT jboolean JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_guessControllerHasShareButton(JNIEnv *env, jclass clazz, jint vendorId, jint productId) {
     // Xbox Series X controllers have a share button
     return SDL_IsJoystickXboxSeriesX(vendorId, productId);
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_allocatePairingContext(JNIEnv *env, jclass clazz,
+                                                                  jstring pin, jstring clientCertPem, jstring clientKeyPem,
+                                                                  jstring uniqueId, jstring clientDeviceName, jstring appVersion) {
+    const char* pinStr = NULL;
+    const char* clientCertPemStr = NULL;
+    const char* clientKeyPemStr = NULL;
+    const char* uniqueIdStr = NULL;
+    const char* clientDeviceNameStr = NULL;
+    const char* appVersionStr = NULL;
+    PPAIRING_CONTEXT ctx = NULL;
+
+    if (pin != NULL) {
+        pinStr = (*env)->GetStringUTFChars(env, pin, NULL);
+        if (pinStr == NULL) {
+            goto cleanup;
+        }
+    }
+    if (clientCertPem != NULL) {
+        clientCertPemStr = (*env)->GetStringUTFChars(env, clientCertPem, NULL);
+        if (clientCertPemStr == NULL) {
+            goto cleanup;
+        }
+    }
+    if (clientKeyPem != NULL) {
+        clientKeyPemStr = (*env)->GetStringUTFChars(env, clientKeyPem, NULL);
+        if (clientKeyPemStr == NULL) {
+            goto cleanup;
+        }
+    }
+    if (uniqueId != NULL) {
+        uniqueIdStr = (*env)->GetStringUTFChars(env, uniqueId, NULL);
+        if (uniqueIdStr == NULL) {
+            goto cleanup;
+        }
+    }
+    if (clientDeviceName != NULL) {
+        clientDeviceNameStr = (*env)->GetStringUTFChars(env, clientDeviceName, NULL);
+        if (clientDeviceNameStr == NULL) {
+            goto cleanup;
+        }
+    }
+    if (appVersion != NULL) {
+        appVersionStr = (*env)->GetStringUTFChars(env, appVersion, NULL);
+        if (appVersionStr == NULL) {
+            goto cleanup;
+        }
+    }
+
+    PAIRING_CONFIG config = {
+        .pin = pinStr,
+        .clientCertPem = clientCertPemStr,
+        .clientKeyPem = clientKeyPemStr,
+        .uniqueId = uniqueIdStr,
+        .clientDeviceName = clientDeviceNameStr,
+        .appVersion = appVersionStr,
+    };
+
+    ctx = LiAllocatePairingContext(&config);
+
+cleanup:
+    if (appVersionStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, appVersion, appVersionStr);
+    }
+    if (clientDeviceNameStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, clientDeviceName, clientDeviceNameStr);
+    }
+    if (uniqueIdStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, uniqueId, uniqueIdStr);
+    }
+    if (clientKeyPemStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, clientKeyPem, clientKeyPemStr);
+    }
+    if (clientCertPemStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, clientCertPem, clientCertPemStr);
+    }
+    if (pinStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, pin, pinStr);
+    }
+
+    return (jlong)(uintptr_t)ctx;
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_freePairingContext(JNIEnv *env, jclass clazz, jlong ctx) {
+    LiFreePairingContext((PPAIRING_CONTEXT)(uintptr_t)ctx);
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_nextPairingStep(JNIEnv *env, jclass clazz, jlong ctx, jbyteArray prevBody) {
+    jbyte* prevBodyBytes = NULL;
+    jsize prevBodyLen = 0;
+    const uint8_t* prevBodyPtr = NULL;
+    PHTTP_REQUEST_DATA reqData = NULL;
+    int status;
+
+    if (prevBody != NULL) {
+        prevBodyLen = (*env)->GetArrayLength(env, prevBody);
+        if (prevBodyLen > 0) {
+            prevBodyBytes = (*env)->GetByteArrayElements(env, prevBody, NULL);
+            if (prevBodyBytes == NULL) {
+                return NULL;
+            }
+            prevBodyPtr = (const uint8_t*)prevBodyBytes;
+        }
+    }
+
+    status = LiNextPairingStep((PPAIRING_CONTEXT)(uintptr_t)ctx, &reqData, prevBodyPtr, (size_t)prevBodyLen);
+
+    if (prevBodyBytes != NULL) {
+        (*env)->ReleaseByteArrayElements(env, prevBody, prevBodyBytes, JNI_ABORT);
+    }
+
+    jclass stepResultClass = (*env)->FindClass(env, "com/limelight/nvstream/jni/MoonBridge$PairingStepResult");
+    if (stepResultClass == NULL || (*env)->ExceptionCheck(env)) {
+        LiFreeHttpRequestData(reqData);
+        return NULL;
+    }
+
+    jmethodID stepResultCtor = (*env)->GetMethodID(env, stepResultClass, "<init>",
+                                                   "(ILcom/limelight/nvstream/jni/MoonBridge$PairingHttpRequest;)V");
+    if (stepResultCtor == NULL || (*env)->ExceptionCheck(env)) {
+        LiFreeHttpRequestData(reqData);
+        return NULL;
+    }
+
+    jobject reqObj = NULL;
+    if (status == LI_PS_SEND_REQ && reqData != NULL) {
+        jclass httpReqClass = (*env)->FindClass(env, "com/limelight/nvstream/jni/MoonBridge$PairingHttpRequest");
+        if (httpReqClass == NULL || (*env)->ExceptionCheck(env)) {
+            LiFreeHttpRequestData(reqData);
+            return NULL;
+        }
+
+        jmethodID httpReqCtor = (*env)->GetMethodID(env, httpReqClass, "<init>",
+                                                    "(Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;JLjava/lang/String;[B)V");
+        if (httpReqCtor == NULL || (*env)->ExceptionCheck(env)) {
+            LiFreeHttpRequestData(reqData);
+            return NULL;
+        }
+
+        jstring pathStr = NULL;
+        if (reqData->path != NULL) {
+            pathStr = (*env)->NewStringUTF(env, reqData->path);
+            if (pathStr == NULL || (*env)->ExceptionCheck(env)) {
+                LiFreeHttpRequestData(reqData);
+                return NULL;
+            }
+        }
+
+        jstring queryStr = NULL;
+        if (reqData->query != NULL) {
+            queryStr = (*env)->NewStringUTF(env, reqData->query);
+            if (queryStr == NULL || (*env)->ExceptionCheck(env)) {
+                LiFreeHttpRequestData(reqData);
+                return NULL;
+            }
+        }
+
+        jstring unverifiedCertStr = NULL;
+        if (reqData->unverifiedCertPem != NULL) {
+            unverifiedCertStr = (*env)->NewStringUTF(env, reqData->unverifiedCertPem);
+            if (unverifiedCertStr == NULL || (*env)->ExceptionCheck(env)) {
+                LiFreeHttpRequestData(reqData);
+                return NULL;
+            }
+        }
+
+        jstring contentTypeStr = NULL;
+        if (reqData->contentType != NULL) {
+            contentTypeStr = (*env)->NewStringUTF(env, reqData->contentType);
+            if (contentTypeStr == NULL || (*env)->ExceptionCheck(env)) {
+                LiFreeHttpRequestData(reqData);
+                return NULL;
+            }
+        }
+
+        jbyteArray postBodyArr = NULL;
+        if (reqData->postBody != NULL) {
+            if (reqData->postBodyLength > (size_t)INT32_MAX) {
+                LiFreeHttpRequestData(reqData);
+                return NULL;
+            }
+            postBodyArr = (*env)->NewByteArray(env, (jsize)reqData->postBodyLength);
+            if (postBodyArr == NULL || (*env)->ExceptionCheck(env)) {
+                LiFreeHttpRequestData(reqData);
+                return NULL;
+            }
+            if (reqData->postBodyLength > 0) {
+                (*env)->SetByteArrayRegion(env, postBodyArr, 0, (jsize)reqData->postBodyLength,
+                                           (const jbyte*)reqData->postBody);
+                if ((*env)->ExceptionCheck(env)) {
+                    LiFreeHttpRequestData(reqData);
+                    return NULL;
+                }
+            }
+        }
+
+        reqObj = (*env)->NewObject(env, httpReqClass, httpReqCtor,
+                                   pathStr,
+                                   queryStr,
+                                   (jboolean)(reqData->useHttps ? JNI_TRUE : JNI_FALSE),
+                                   unverifiedCertStr,
+                                   (jlong)reqData->timeoutMs,
+                                   contentTypeStr,
+                                   postBodyArr);
+        LiFreeHttpRequestData(reqData);
+        if (reqObj == NULL || (*env)->ExceptionCheck(env)) {
+            return NULL;
+        }
+    }
+    else if (reqData != NULL) {
+        LiFreeHttpRequestData(reqData);
+    }
+
+    return (*env)->NewObject(env, stepResultClass, stepResultCtor, (jint)status, reqObj);
 }

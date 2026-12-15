@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.StringWriter;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -34,6 +35,7 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
 import org.bouncycastle.operator.ContentSigner;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.util.io.pem.PemObject;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -249,6 +251,26 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
 
             // Return a cached value if we have it
             return pemCertBytes;
+        }
+    }
+
+    @Override
+    public byte[] getPemEncodedClientPrivateKey() {
+        synchronized (globalCryptoLock) {
+            PrivateKey privateKey = getClientPrivateKey();
+            if (privateKey == null) {
+                return null;
+            }
+
+            StringWriter strWriter = new StringWriter();
+            try (final JcaPEMWriter pemWriter = new JcaPEMWriter(strWriter)) {
+                pemWriter.writeObject(new PemObject("PRIVATE KEY", privateKey.getEncoded()));
+            } catch (IOException e) {
+                e.printStackTrace();
+                return null;
+            }
+
+            return strWriter.toString().replace("\r", "").getBytes(StandardCharsets.UTF_8);
         }
     }
 

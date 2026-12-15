@@ -111,7 +111,7 @@ public class AndroidCryptoProvider implements LimelightCryptoProvider {
     }
 
     private boolean generateCertKeyPair() {
-        MoonBridge.ClientKeyPair generated = MoonBridge.generateClientKeyPair("RSA", "2048", null, 0);
+        MoonBridge.ClientKeyPair generated = MoonBridge.generateClientKeyPair(null, null, null, 0);
         if (generated == null || generated.clientCertPem == null || generated.clientKeyPem == null) {
             LimeLog.warning("Failed to generate client key pair");
             return false;

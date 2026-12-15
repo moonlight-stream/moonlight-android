@@ -467,5 +467,7 @@ public class MoonBridge {
 
     public static native PairingStepResult nextPairingStep(long ctx, byte[] prevBody);
 
+    public static native String generatePairingPin();
+
     public static native void init();
 }

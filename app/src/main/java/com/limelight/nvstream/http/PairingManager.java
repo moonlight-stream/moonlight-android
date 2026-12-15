@@ -8,11 +8,9 @@ import com.limelight.nvstream.jni.MoonBridge;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
-import java.util.Locale;
 
 public class PairingManager {
 
@@ -46,10 +44,11 @@ public class PairingManager {
     }
 
     public static String generatePinString() {
-        SecureRandom r = new SecureRandom();
-        return String.format((Locale) null, "%d%d%d%d",
-                r.nextInt(10), r.nextInt(10),
-                r.nextInt(10), r.nextInt(10));
+        String pin = MoonBridge.generatePairingPin();
+        if (pin == null) {
+            throw new RuntimeException("Failed to generate pairing PIN");
+        }
+        return pin;
     }
 
     public X509Certificate getPairedCert() {

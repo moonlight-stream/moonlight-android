@@ -274,6 +274,18 @@ Java_com_limelight_nvstream_jni_MoonBridge_guessControllerHasShareButton(JNIEnv 
     return SDL_IsJoystickXboxSeriesX(vendorId, productId);
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_generatePairingPin(JNIEnv *env, jclass clazz) {
+    char* pin = LiGeneratePairingPin();
+    if (pin == NULL) {
+        return NULL;
+    }
+
+    jstring pinStr = (*env)->NewStringUTF(env, pin);
+    LiFreePairingPin(pin);
+    return pinStr;
+}
+
 JNIEXPORT jlong JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_allocatePairingContext(JNIEnv *env, jclass clazz,
                                                                   jstring pin, jstring clientCertPem, jstring clientKeyPem,

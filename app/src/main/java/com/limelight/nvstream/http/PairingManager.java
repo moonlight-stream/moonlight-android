@@ -81,11 +81,9 @@ public class PairingManager {
             return PairState.FAILED;
         }
 
-        X509Certificate previousServerCert = http.getServerCert();
         X509Certificate unverifiedServerCert = null;
-        boolean paired = false;
         byte[] prevBody = null;
-        int status = MoonBridge.LI_PS_SEND_REQ;
+        int status;
 
         try {
             while (true) {
@@ -148,9 +146,6 @@ public class PairingManager {
             }
         } finally {
             MoonBridge.freePairingContext(ctx);
-            if (!paired) {
-                http.setServerCert(previousServerCert);
-            }
         }
 
         switch (status) {
@@ -159,7 +154,6 @@ public class PairingManager {
                     return PairState.FAILED;
                 }
                 serverCert = unverifiedServerCert;
-                paired = true;
                 return PairState.PAIRED;
             case MoonBridge.LI_PS_INCORRECT_PIN:
                 return PairState.PIN_WRONG;

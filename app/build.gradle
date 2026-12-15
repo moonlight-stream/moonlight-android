@@ -226,17 +226,9 @@ android {
         }
     }
 
-    packaging {
-        resources {
-            // BouncyCastle includes duplicate LICENSE.md files
-            excludes += '/META-INF/*.md'
-        }
-    }
 }
 
 dependencies {
-    implementation 'org.bouncycastle:bcprov-jdk18on:1.85.2'
-    implementation 'org.bouncycastle:bcpkix-jdk18on:1.85'
     implementation 'org.jcodec:jcodec:0.2.5'
     implementation 'com.squareup.okhttp3:okhttp:5.5.0'
     implementation 'org.jmdns:jmdns:3.6.3'

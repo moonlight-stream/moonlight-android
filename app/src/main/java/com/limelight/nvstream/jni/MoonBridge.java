@@ -168,6 +168,16 @@ public class MoonBridge {
         }
     }
 
+    public static class ClientKeyPair {
+        public final String clientCertPem;
+        public final String clientKeyPem;
+
+        public ClientKeyPair(String clientCertPem, String clientKeyPem) {
+            this.clientCertPem = clientCertPem;
+            this.clientKeyPem = clientKeyPem;
+        }
+    }
+
     private static AudioRenderer audioRenderer;
     private static VideoDecoderRenderer videoRenderer;
     private static NvConnectionListener connectionListener;
@@ -468,6 +478,9 @@ public class MoonBridge {
     public static native PairingStepResult nextPairingStep(long ctx, byte[] prevBody);
 
     public static native String generatePairingPin();
+
+    public static native ClientKeyPair generateClientKeyPair(String algorithm, String parameter,
+                                                              String commonName, int validityDays);
 
     public static native void init();
 }

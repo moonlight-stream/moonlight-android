@@ -8,5 +8,4 @@ public interface LimelightCryptoProvider {
     PrivateKey getClientPrivateKey();
     byte[] getPemEncodedClientCertificate();
     byte[] getPemEncodedClientPrivateKey();
-    String encodeBase64String(byte[] data);
 }

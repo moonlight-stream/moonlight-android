@@ -286,6 +286,86 @@ Java_com_limelight_nvstream_jni_MoonBridge_generatePairingPin(JNIEnv *env, jclas
     return pinStr;
 }
 
+JNIEXPORT jobject JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_generateClientKeyPair(JNIEnv *env, jclass clazz,
+                                                                 jstring algorithm, jstring parameter,
+                                                                 jstring commonName, jint validityDays) {
+    const char* algorithmStr = NULL;
+    const char* parameterStr = NULL;
+    const char* commonNameStr = NULL;
+    PCLIENT_KEYPAIR keyPair = NULL;
+    jobject result = NULL;
+
+    if (algorithm != NULL) {
+        algorithmStr = (*env)->GetStringUTFChars(env, algorithm, NULL);
+        if (algorithmStr == NULL) {
+            goto cleanup;
+        }
+    }
+    if (parameter != NULL) {
+        parameterStr = (*env)->GetStringUTFChars(env, parameter, NULL);
+        if (parameterStr == NULL) {
+            goto cleanup;
+        }
+    }
+    if (commonName != NULL) {
+        commonNameStr = (*env)->GetStringUTFChars(env, commonName, NULL);
+        if (commonNameStr == NULL) {
+            goto cleanup;
+        }
+    }
+
+    CLIENT_KEYPAIR_CONFIG config = {
+        .algorithm = algorithmStr,
+        .parameter = parameterStr,
+        .commonName = commonNameStr,
+        .validityDays = validityDays > 0 ? (uint32_t)validityDays : 0,
+    };
+
+    keyPair = LiGenerateClientKeyPair(&config);
+    if (keyPair == NULL) {
+        goto cleanup;
+    }
+
+    jclass keyPairClass = (*env)->FindClass(env, "com/limelight/nvstream/jni/MoonBridge$ClientKeyPair");
+    if (keyPairClass == NULL || (*env)->ExceptionCheck(env)) {
+        goto cleanup;
+    }
+
+    jmethodID keyPairCtor = (*env)->GetMethodID(env, keyPairClass, "<init>",
+                                                "(Ljava/lang/String;Ljava/lang/String;)V");
+    if (keyPairCtor == NULL || (*env)->ExceptionCheck(env)) {
+        goto cleanup;
+    }
+
+    jstring certPemStr = (*env)->NewStringUTF(env, keyPair->clientCertPem);
+    if (certPemStr == NULL || (*env)->ExceptionCheck(env)) {
+        goto cleanup;
+    }
+
+    jstring keyPemStr = (*env)->NewStringUTF(env, keyPair->clientKeyPem);
+    if (keyPemStr == NULL || (*env)->ExceptionCheck(env)) {
+        goto cleanup;
+    }
+
+    result = (*env)->NewObject(env, keyPairClass, keyPairCtor, certPemStr, keyPemStr);
+
+cleanup:
+    if (keyPair != NULL) {
+        LiFreeClientKeyPair(keyPair);
+    }
+    if (commonNameStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, commonName, commonNameStr);
+    }
+    if (parameterStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, parameter, parameterStr);
+    }
+    if (algorithmStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, algorithm, algorithmStr);
+    }
+    return result;
+}
+
 JNIEXPORT jlong JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_allocatePairingContext(JNIEnv *env, jclass clazz,
                                                                   jstring pin, jstring clientCertPem, jstring clientKeyPem,

@@ -1,5 +1,7 @@
 package com.limelight.nvstream.http;
 
+import android.os.Build;
+
 import org.xmlpull.v1.XmlPullParserException;
 
 import com.limelight.LimeLog;
@@ -72,7 +74,7 @@ public class PairingManager {
                 new String(pemCertBytes, StandardCharsets.UTF_8),
                 new String(pemKeyBytes, StandardCharsets.UTF_8),
                 http.getUniqueId(),
-                null,
+                Build.MODEL,
                 appVersion);
         if (ctx == 0) {
             LimeLog.severe("Failed to allocate pairing context");

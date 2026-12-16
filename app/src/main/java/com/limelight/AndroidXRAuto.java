@@ -2,7 +2,9 @@ package com.limelight;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.preference.PreferenceManager;
 
 import com.limelight.binding.PlatformBinding;
 import com.limelight.computers.IdentityManager;
@@ -25,7 +27,15 @@ import java.util.LinkedList;
  * Pairs with Sunshine if needed (logs ANDROIDXR_PIN=<pin> so the host-side
  * pairing approval can complete it), persists the server cert in app
  * files, resolves the host's app-by-name id, then starts Game with the
- * normal Moonlight intent extras. Optional: --ez androidXRCapture true.
+ * normal Moonlight intent extras.
+ * Optional extras:
+ *   --ez androidXRCapture true               in-app screenshots (see AndroidXRCapture)
+ *   --es scaleMode fit|fill|stretch          fit (letterbox), fill (center-crop), stretch
+ *   --es displayMode window|full             full selects fill + immersive game surface
+ *   --es resolution WxH --ei fps N --ei bitrate KBPS
+ *   --es videoFormat auto|forceh265|neverh265|forceav1
+ *   --ez hdr true|false --ez perfOverlay true|false
+ *   --es sensorHost <host> [--ei sensorPort 48020]  start AndroidXRSensors IMU stream
  */
 public class AndroidXRAuto extends Activity {
     private static final String CERT_FILE = "androidxr_auto_cert.der";
@@ -42,6 +52,39 @@ public class AndroidXRAuto extends Activity {
                 ? getIntent().getStringExtra("appName") : "Desktop";
         final String pcName = getIntent().getStringExtra("pcName") != null
                 ? getIntent().getStringExtra("pcName") : "Sunshine host";
+
+        // Optional stream/prefs overrides + display mode + sensor channel.
+        final String scaleMode = getIntent().getStringExtra("scaleMode") != null
+                ? getIntent().getStringExtra("scaleMode")
+                : ("full".equalsIgnoreCase(getIntent().getStringExtra("displayMode")) ? "fill" : "fit");
+        final boolean fillCrop = "fill".equalsIgnoreCase(scaleMode);
+        final boolean stretch = "stretch".equalsIgnoreCase(scaleMode);
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
+        SharedPreferences.Editor editor = prefs.edit();
+        boolean prefsChanged = false;
+        String resolution = getIntent().getStringExtra("resolution");
+        if (resolution != null && !resolution.isEmpty()) { editor.putString("list_resolution", resolution); prefsChanged = true; }
+        int fps = getIntent().getIntExtra("fps", 0);
+        if (fps > 0) { editor.putString("list_fps", String.valueOf(fps)); prefsChanged = true; }
+        int bitrate = getIntent().getIntExtra("bitrate", 0);
+        if (bitrate > 0) { editor.putInt("seekbar_bitrate_kbps", bitrate); prefsChanged = true; }
+        String videoFormat = getIntent().getStringExtra("videoFormat");
+        if (videoFormat != null && !videoFormat.isEmpty()) { editor.putString("video_format", videoFormat); prefsChanged = true; }
+        if (getIntent().hasExtra("hdr")) { editor.putBoolean("checkbox_enable_hdr", getIntent().getBooleanExtra("hdr", false)); prefsChanged = true; }
+        if (getIntent().hasExtra("perfOverlay")) { editor.putBoolean("checkbox_enable_perf_overlay", getIntent().getBooleanExtra("perfOverlay", false)); prefsChanged = true; }
+        editor.putBoolean("checkbox_stretch_video", stretch);
+        editor.putBoolean("androidxr_fill_crop", fillCrop);
+        editor.apply();
+        LimeLog.info("ANDROIDXR_AUTO options scaleMode=" + scaleMode + " resolution=" + prefs.getString("list_resolution", "default")
+                + " fps=" + prefs.getString("list_fps", "default") + " bitrate=" + prefs.getInt("seekbar_bitrate_kbps", -1)
+                + " videoFormat=" + prefs.getString("video_format", "default") + " hdr=" + prefs.getBoolean("checkbox_enable_hdr", false)
+                + " perfOverlay=" + prefs.getBoolean("checkbox_enable_perf_overlay", false) + " prefsChanged=" + prefsChanged);
+        String sensorHost = getIntent().getStringExtra("sensorHost");
+        if (sensorHost != null && !sensorHost.isEmpty()) {
+            AndroidXRSensors.start(this, sensorHost, getIntent().getIntExtra("sensorPort", AndroidXRSensors.DEFAULT_PORT));
+        } else if (getIntent().getBooleanExtra("sensors", false)) {
+            LimeLog.warning("ANDROIDXR_AUTO sensors requested but no sensorHost extra supplied");
+        }
 
         if (host == null || host.isEmpty()) {
             LimeLog.severe("ANDROIDXR_AUTO error: missing host extra (use --es host <sunshine-host>)");
@@ -108,6 +151,7 @@ public class AndroidXRAuto extends Activity {
                     game.putExtra(Game.EXTRA_PC_UUID, PC_UUID);
                     game.putExtra(Game.EXTRA_PC_NAME, pcName);
                     game.putExtra("androidXRCapture", getIntent().getBooleanExtra("androidXRCapture", false));
+                    game.putExtra("androidxrFillCrop", fillCrop);
                     if (cert != null) {
                         game.putExtra(Game.EXTRA_SERVER_CERT, cert.getEncoded());
                     }

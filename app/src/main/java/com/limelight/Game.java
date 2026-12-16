@@ -239,6 +239,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Listen for non-touch events on the game surface
         streamView = findViewById(R.id.surfaceView);
+        if (getIntent().getBooleanExtra("androidxrFillCrop", false)) {
+            streamView.setFillMode(true);
+        }
         streamView.setOnGenericMotionListener(this);
         streamView.setOnKeyListener(this);
         streamView.setInputCallbacks(this);
@@ -978,7 +981,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             streamView.getHolder().setFixedSize(prefConfig.width, prefConfig.height);
         }
         else {
-            // Set the surface to scale based on the aspect ratio of the stream
+            // Set the surface to scale based on the aspect ratio of the stream.
+            // Android XR fill mode centre-crops (covers the panel, overflowing edges).
+            if (getIntent().getBooleanExtra("androidxrFillCrop", false)) {
+                streamView.setFillMode(true);
+            }
             streamView.setDesiredAspectRatio((double)prefConfig.width / (double)prefConfig.height);
         }
 
@@ -1061,6 +1068,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onDestroy() {
+        AndroidXRSensors.stop();
         super.onDestroy();
 
         if (controllerHandler != null) {

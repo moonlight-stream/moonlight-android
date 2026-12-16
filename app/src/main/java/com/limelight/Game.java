@@ -37,6 +37,8 @@ import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.SpinnerDialog;
 import com.limelight.utils.UiHelper;
 
+import androidx.activity.ComponentActivity;
+
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
@@ -89,7 +91,7 @@ import java.security.cert.X509Certificate;
 import java.util.Locale;
 
 
-public class Game extends Activity implements SurfaceHolder.Callback,
+public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         OnGenericMotionListener, OnTouchListener, NvConnectionListener, EvdevListener,
         OnSystemUiVisibilityChangeListener, GameGestures, StreamView.InputCallbacks,
         PerfOverlayListener, UsbDriverService.UsbDriverStateListener, View.OnKeyListener {
@@ -537,8 +539,49 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return;
         }
 
-        // The connection will be started when the surface gets created
-        streamView.getHolder().addCallback(this);
+        // The connection will be started when the surface gets created.
+        // In XR surface mode the decoder writes to a SceneCore SurfaceEntity
+        // surface instead of StreamView, so wait for startWithExternalSurface().
+        if (!getIntent().getBooleanExtra("androidxrExternalSurface", false)) {
+            streamView.getHolder().addCallback(this);
+        } else {
+            LimeLog.info("ANDROIDXR_SURFACE waiting for external SceneCore surface");
+        }
+    }
+
+    /**
+     * Start the stream decoding into an external Surface (a SceneCore
+     * SurfaceEntity) rather than StreamView. Used by XrGameActivity so the
+     * video is rendered by the XR compositor as a spatial surface with no
+     * Android panel chrome.
+     */
+    public void startWithExternalSurface(final Surface surface) {
+        if (attemptedConnection) return;
+        if (surface == null || !surface.isValid()) {
+            LimeLog.severe("ANDROIDXR_SURFACE invalid external surface");
+            return;
+        }
+        attemptedConnection = true;
+        LimeLog.info("ANDROIDXR_SURFACE starting stream on SceneCore surface");
+        UiHelper.notifyStreamConnecting(Game.this);
+        SurfaceHolder holder = new SurfaceHolder() {
+            @Override public void addCallback(Callback callback) {}
+            @Override public void removeCallback(Callback callback) {}
+            @Override public boolean isCreating() { return false; }
+            @Override public void setType(int type) {}
+            @Override public void setFixedSize(int width, int height) {}
+            @Override public void setSizeFromLayout() {}
+            @Override public void setFormat(int format) {}
+            @Override public void setKeepScreenOn(boolean screenOn) {}
+            @Override public android.graphics.Canvas lockCanvas() { return null; }
+            @Override public android.graphics.Canvas lockCanvas(android.graphics.Rect dirty) { return null; }
+            @Override public void unlockCanvasAndPost(android.graphics.Canvas canvas) {}
+            @Override public android.graphics.Rect getSurfaceFrame() { return new android.graphics.Rect(0, 0, 0, 0); }
+            @Override public Surface getSurface() { return surface; }
+        };
+        decoderRenderer.setRenderTarget(holder);
+        conn.start(new AndroidAudioRenderer(Game.this, prefConfig.enableAudioFx),
+                decoderRenderer, Game.this);
     }
 
     private void setPreferredOrientationForCurrentDisplay() {

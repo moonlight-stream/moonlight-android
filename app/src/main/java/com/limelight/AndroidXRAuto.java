@@ -31,7 +31,7 @@ import java.util.LinkedList;
  * Optional extras:
  *   --ez androidXRCapture true               in-app screenshots (see AndroidXRCapture)
  *   --es scaleMode fit|fill|stretch          fit (letterbox), fill (center-crop), stretch
- *   --es displayMode window|full|fullspace    full = fill + immersive game surface; fullspace = Jetpack XR full-space ActivityPanelEntity
+ *   --es displayMode window|full|fullspace|xr    full = fill + immersive surface; fullspace = ActivityPanelEntity; xr = SceneCore SurfaceEntity stream
  *   --es resolution WxH --ei fps N --ei bitrate KBPS
  *   --es videoFormat auto|forceh265|neverh265|forceav1
  *   --ez hdr true|false --ez perfOverlay true|false
@@ -61,6 +61,7 @@ public class AndroidXRAuto extends Activity {
         final String displayMode = getIntent().getStringExtra("displayMode") != null
                 ? getIntent().getStringExtra("displayMode") : "window";
         final boolean fullSpace = "fullspace".equalsIgnoreCase(displayMode) || getIntent().getBooleanExtra("fullSpace", false);
+        final boolean xrSurface = "xr".equalsIgnoreCase(displayMode);
         final String scaleMode = getIntent().getStringExtra("scaleMode") != null
                 ? getIntent().getStringExtra("scaleMode")
                 : ("full".equalsIgnoreCase(displayMode) || fullSpace ? "fill" : "fit");
@@ -147,7 +148,8 @@ public class AndroidXRAuto extends Activity {
                         chosenHdr = chosen.isHdrSupported();
                     }
                     LimeLog.info("ANDROIDXR_AUTO chose app id=" + chosenId + " name=" + chosenName);
-                    final Intent game = new Intent(AndroidXRAuto.this, fullSpace ? AndroidXRFullSpaceActivity.class : Game.class);
+                    final Class<?> targetActivity = xrSurface ? XrGameActivity.class : (fullSpace ? AndroidXRFullSpaceActivity.class : Game.class);
+                    final Intent game = new Intent(AndroidXRAuto.this, targetActivity);
                     game.putExtra(Game.EXTRA_HOST, host);
                     game.putExtra(Game.EXTRA_PORT, httpPort);
                     game.putExtra(Game.EXTRA_HTTPS_PORT, httpsPort);

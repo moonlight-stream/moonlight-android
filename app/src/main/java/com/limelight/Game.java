@@ -138,6 +138,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean waitingForAllModifiersUp = false;
     private int specialKeyCode = KeyEvent.KEYCODE_UNKNOWN;
     private StreamView streamView;
+    private boolean androidXRCapture = false;
     private long lastAbsTouchUpTime = 0;
     private long lastAbsTouchDownTime = 0;
     private float lastAbsTouchUpX, lastAbsTouchUpY;
@@ -308,6 +309,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             e.printStackTrace();
         }
 
+        androidXRCapture = Game.this.getIntent().getBooleanExtra("androidXRCapture", false);
         appName = Game.this.getIntent().getStringExtra(EXTRA_APP_NAME);
         pcName = Game.this.getIntent().getStringExtra(EXTRA_PC_NAME);
 
@@ -2556,6 +2558,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             decoderRenderer.setRenderTarget(holder);
             conn.start(new AndroidAudioRenderer(Game.this, prefConfig.enableAudioFx),
                     decoderRenderer, Game.this);
+            if (androidXRCapture && Build.VERSION.SDK_INT >= 24) {
+                final Handler capH = new Handler();
+                for (int i = 1; i <= 12; i++) {
+                    final int idx = i;
+                    capH.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            AndroidXRCapture.captureSurface(streamView, new java.io.File(AndroidXRCapture.dir(Game.this), "game-" + idx + ".png"));
+                        }
+                    }, 2000 + idx * 1000);
+                }
+            }
         }
     }
 

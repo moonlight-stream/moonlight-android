@@ -186,6 +186,11 @@
             <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
             <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
         </activity>
-    </application>
+            <activity
+            android:name=".AndroidXRAuto"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/AppTheme" />
+</application>
 
 </manifest>

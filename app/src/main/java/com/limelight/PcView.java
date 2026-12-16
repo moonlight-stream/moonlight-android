@@ -243,6 +243,23 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
         pcGridAdapter = new PcGridAdapter(this, PreferenceConfiguration.readPreferences(this));
 
         initializeViews();
+
+        if (getIntent().getBooleanExtra("androidXRCapture", false)) {
+            final android.view.View root = getWindow().getDecorView();
+            final android.os.Handler capH = new android.os.Handler(android.os.Looper.getMainLooper());
+            capH.postDelayed(new Runnable() {
+                int tries = 0;
+                @Override public void run() {
+                    if (root.getWidth() > 0 && root.getHeight() > 0) {
+                        AndroidXRCapture.captureView(root, new java.io.File(AndroidXRCapture.dir(PcView.this), "pcview.png"));
+                    } else if (++tries < 20) {
+                        capH.postDelayed(this, 1000);
+                    } else {
+                        LimeLog.warning("ANDROIDXR_CAPTURE pcview still not laid out after 20s");
+                    }
+                }
+            }, 1500);
+        }
     }
 
     private void startComputerUpdates() {
@@ -423,6 +440,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                     }
                     else {
                         final String pinStr = PairingManager.generatePinString();
+                        LimeLog.info("ANDROIDXR_PIN=" + pinStr);
 
                         // Spin the dialog off in a thread because it blocks
                         Dialog.displayDialog(PcView.this, getResources().getString(R.string.pair_pairing_title),

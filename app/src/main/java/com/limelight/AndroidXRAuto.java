@@ -31,7 +31,7 @@ import java.util.LinkedList;
  * Optional extras:
  *   --ez androidXRCapture true               in-app screenshots (see AndroidXRCapture)
  *   --es scaleMode fit|fill|stretch          fit (letterbox), fill (center-crop), stretch
- *   --es displayMode window|full             full selects fill + immersive game surface
+ *   --es displayMode window|full|fullspace    full = fill + immersive game surface; fullspace = Jetpack XR full-space ActivityPanelEntity
  *   --es resolution WxH --ei fps N --ei bitrate KBPS
  *   --es videoFormat auto|forceh265|neverh265|forceav1
  *   --ez hdr true|false --ez perfOverlay true|false
@@ -54,9 +54,12 @@ public class AndroidXRAuto extends Activity {
                 ? getIntent().getStringExtra("pcName") : "Sunshine host";
 
         // Optional stream/prefs overrides + display mode + sensor channel.
+        final String displayMode = getIntent().getStringExtra("displayMode") != null
+                ? getIntent().getStringExtra("displayMode") : "window";
+        final boolean fullSpace = "fullspace".equalsIgnoreCase(displayMode) || getIntent().getBooleanExtra("fullSpace", false);
         final String scaleMode = getIntent().getStringExtra("scaleMode") != null
                 ? getIntent().getStringExtra("scaleMode")
-                : ("full".equalsIgnoreCase(getIntent().getStringExtra("displayMode")) ? "fill" : "fit");
+                : ("full".equalsIgnoreCase(displayMode) || fullSpace ? "fill" : "fit");
         final boolean fillCrop = "fill".equalsIgnoreCase(scaleMode);
         final boolean stretch = "stretch".equalsIgnoreCase(scaleMode);
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
@@ -75,7 +78,7 @@ public class AndroidXRAuto extends Activity {
         editor.putBoolean("checkbox_stretch_video", stretch);
         editor.putBoolean("androidxr_fill_crop", fillCrop);
         editor.apply();
-        LimeLog.info("ANDROIDXR_AUTO options scaleMode=" + scaleMode + " resolution=" + prefs.getString("list_resolution", "default")
+        LimeLog.info("ANDROIDXR_AUTO options displayMode=" + displayMode + " fullSpace=" + fullSpace + " scaleMode=" + scaleMode + " resolution=" + prefs.getString("list_resolution", "default")
                 + " fps=" + prefs.getString("list_fps", "default") + " bitrate=" + prefs.getInt("seekbar_bitrate_kbps", -1)
                 + " videoFormat=" + prefs.getString("video_format", "default") + " hdr=" + prefs.getBoolean("checkbox_enable_hdr", false)
                 + " perfOverlay=" + prefs.getBoolean("checkbox_enable_perf_overlay", false) + " prefsChanged=" + prefsChanged);
@@ -140,7 +143,7 @@ public class AndroidXRAuto extends Activity {
                         chosenHdr = chosen.isHdrSupported();
                     }
                     LimeLog.info("ANDROIDXR_AUTO chose app id=" + chosenId + " name=" + chosenName);
-                    final Intent game = new Intent(AndroidXRAuto.this, Game.class);
+                    final Intent game = new Intent(AndroidXRAuto.this, fullSpace ? AndroidXRFullSpaceActivity.class : Game.class);
                     game.putExtra(Game.EXTRA_HOST, host);
                     game.putExtra(Game.EXTRA_PORT, httpPort);
                     game.putExtra(Game.EXTRA_HTTPS_PORT, httpsPort);
@@ -152,6 +155,12 @@ public class AndroidXRAuto extends Activity {
                     game.putExtra(Game.EXTRA_PC_NAME, pcName);
                     game.putExtra("androidXRCapture", getIntent().getBooleanExtra("androidXRCapture", false));
                     game.putExtra("androidxrFillCrop", fillCrop);
+                    if (getIntent().getStringExtra("sensorHost") != null) {
+                        game.putExtra("sensorHost", getIntent().getStringExtra("sensorHost"));
+                        game.putExtra("sensorPort", getIntent().getIntExtra("sensorPort", AndroidXRSensors.DEFAULT_PORT));
+                    }
+                    if (getIntent().hasExtra("hands")) game.putExtra("hands", getIntent().getBooleanExtra("hands", false));
+                    if (getIntent().hasExtra("headPose")) game.putExtra("headPose", getIntent().getBooleanExtra("headPose", true));
                     if (cert != null) {
                         game.putExtra(Game.EXTRA_SERVER_CERT, cert.getEncoded());
                     }

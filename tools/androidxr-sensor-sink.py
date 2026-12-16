@@ -11,6 +11,10 @@ Wire format (big-endian): "AXR1" magic (u32), version u8 (1), type u8, seq u32, 
   4 CLOCK_PING  t1_ns u64 (device clock)
   5 CLOCK_PONG  t1_ns u64, t2_ns u64 (host recv), t3_ns u64 (host send)  [host -> device]
   6 STATS       sent u64, dropped u64, clock_offset_ns i64, rtt_ns u64
+  7 HEAD_POSE   t_ns u64, pos x,y,z f32, quat x,y,z,w f32
+  8 DISPLAY     refresh_hz f32, width_px u32, height_px u32, density_dpi u32
+  9 HAND        t_ns u64, hand u8, joint_count u8, reserved u16,
+                joints: joint_type u8, pos x,y,z f32, quat x,y,z,w f32
 The sink answers every CLOCK_PING with a CLOCK_PONG from the same socket so the
 device can compute offset = ((t2-t1)+(t3-t4))/2 and rtt = (t4-t1)-(t3-t2).
 Device timestamps are nanoseconds since boot (monotonic), never wall-clock.
@@ -22,7 +26,7 @@ import time
 
 MAGIC = 0x41585231
 HDR = struct.Struct(">IBBI")
-TYPES = {1: "gyro", 2: "accel", 3: "rotation", 4: "clock_ping", 5: "clock_pong", 6: "stats"}
+TYPES = {1: "gyro", 2: "accel", 3: "rotation", 4: "clock_ping", 5: "clock_pong", 6: "stats", 7: "head_pose", 8: "display", 9: "hand"}
 
 
 def main():
@@ -40,8 +44,9 @@ def main():
     out = open(args.jsonl, "a", buffering=1) if args.jsonl else None
     total = {k: 0 for k in TYPES}
     samples = 0
-    last_seq = None
-    gaps = 0
+    seen_seqs = set()
+    first_seq = None
+    max_seq = 0
     last_report = time.monotonic()
     try:
         while True:
@@ -52,11 +57,13 @@ def main():
             if magic != MAGIC or ver != 1:
                 continue
             total[typ] = total.get(typ, 0) + 1
-            if last_seq is not None:
-                d = (seq - last_seq) & 0xFFFFFFFF
-                if d != 1:
-                    gaps += d - 1
-            last_seq = seq
+            # Sequence is global across packet types; clock pings are sent from a
+            # separate thread so arrival order can differ from sequence order.
+            # Count true loss as (range covered) - (unique sequences received).
+            if first_seq is None:
+                first_seq = seq
+            max_seq = max(max_seq, seq)
+            seen_seqs.add(seq)
             p = data[10:]
             rec = None
             if typ == 1 and len(p) >= 20:
@@ -73,6 +80,29 @@ def main():
                 rec = {"type": "stats", "seq": seq, "sent": sent, "dropped": dropped,
                        "clock_offset_ns": offset, "rtt_ns": rtt}
                 print(f"device stats: sent={sent} dropped={dropped} clock_offset_ns={offset} rtt_ns={rtt}")
+            elif typ == 7 and len(p) >= 36:
+                t = struct.unpack_from(">Q", p, 0)[0]
+                v = struct.unpack_from(">fffffff", p, 8)
+                rec = {"type": "head_pose", "seq": seq, "t_ns": t,
+                       "pos": list(v[:3]), "quat": list(v[3:7])}
+            elif typ == 8 and len(p) >= 16:
+                hz, w, h, dpi = struct.unpack_from(">fIII", p, 0)
+                rec = {"type": "display", "seq": seq, "refresh_hz": hz, "width_px": w,
+                       "height_px": h, "density_dpi": dpi}
+                print(f"display: refresh_hz={hz:.2f} px={w}x{h} dpi={dpi}")
+            elif typ == 9 and len(p) >= 12:
+                t, hand, n, _ = struct.unpack_from(">QBBH", p, 0)
+                off = 12
+                joints = []
+                for _i in range(n):
+                    if off + 29 > len(p):
+                        break
+                    jt = p[off]
+                    vals = struct.unpack_from(">fffffff", p, off + 1)
+                    joints.append({"joint": jt, "pos": list(vals[:3]), "quat": list(vals[3:7])})
+                    off += 29
+                rec = {"type": "hand", "seq": seq, "t_ns": t,
+                       "hand": "left" if hand == 0 else "right", "joints": joints}
             elif typ == 4 and len(p) >= 8:
                 t1 = struct.unpack_from(">Q", p)[0]
                 t2 = time.monotonic_ns()
@@ -90,7 +120,9 @@ def main():
             now = time.monotonic()
             if now - last_report >= 2.0:
                 last_report = now
-                print("counts:", {TYPES.get(k, k): v for k, v in total.items() if v}, "gaps:", gaps)
+                covered = (max_seq - first_seq + 1) if first_seq is not None else 0
+                missing = max(0, covered - len(seen_seqs))
+                print("counts:", {TYPES.get(k, k): v for k, v in total.items() if v}, "missing:", missing)
     except KeyboardInterrupt:
         pass
     finally:

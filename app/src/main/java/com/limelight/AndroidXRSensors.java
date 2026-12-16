@@ -29,6 +29,10 @@ import java.util.concurrent.atomic.AtomicLong;
  *   4 CLOCK_PING  t1_ns (u64, device clock)                         -> 18 bytes
  *   5 CLOCK_PONG  t1_ns (u64), t2_ns (u64, host recv), t3_ns (u64, host send)
  *   6 STATS     sent u64, dropped u64, clock_offset_ns i64, rtt_ns u64
+ *   7 HEAD_POSE t_ns u64, position x,y,z f32, rotation qx,qy,qz,qw f32 (Jetpack XR ArDevice, ~66 Hz)
+ *   8 DISPLAY   refresh_hz f32, width_px u32, height_px u32, density_dpi u32 (sent on start)
+ *   9 HAND      t_ns u64, hand u8 (0 left, 1 right), joint_count u8, reserved u16,
+ *               joint_count * { joint_type u8 (HandJointType ordinal), pos x,y,z f32, quat x,y,z,w f32 } (~30 Hz)
  * The host replies to CLOCK_PING (type 4) with CLOCK_PONG (type 5) from the same
  * UDP socket. Device timestamps are SensorEvent.timestamp / elapsedRealtimeNanos:
  * nanoseconds since boot, never wall-clock.
@@ -36,8 +40,9 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class AndroidXRSensors {
     public static final int DEFAULT_PORT = 48020;
     private static final int MAGIC = 0x41585231; // "AXR1"
-    private static final byte TYPE_GYRO = 1, TYPE_ACCEL = 2, TYPE_ROTATION = 3,
-            TYPE_CLOCK_PING = 4, TYPE_CLOCK_PONG = 5, TYPE_STATS = 6;
+    public static final byte TYPE_GYRO = 1, TYPE_ACCEL = 2, TYPE_ROTATION = 3,
+            TYPE_CLOCK_PING = 4, TYPE_CLOCK_PONG = 5, TYPE_STATS = 6,
+            TYPE_HEAD_POSE = 7, TYPE_DISPLAY = 8, TYPE_HAND = 9;
 
     private static volatile boolean running;
     private static SensorManager sensorManager;
@@ -106,6 +111,25 @@ public final class AndroidXRSensors {
             if (rot != null) { sensorManager.registerListener(listener, rot, SensorManager.SENSOR_DELAY_GAME); found.append("rotation "); }
             LimeLog.info("ANDROIDXR_SENSOR start host=" + host + " port=" + remotePort + " sensors=" + (found.length() == 0 ? "none" : found.toString().trim()));
             running = true;
+            try {
+                android.hardware.display.DisplayManager dm = (android.hardware.display.DisplayManager)
+                        ctx.getSystemService(Context.DISPLAY_SERVICE);
+                android.view.Display disp = dm != null ? dm.getDisplay(android.view.Display.DEFAULT_DISPLAY) : null;
+                android.view.Display.Mode mode = disp != null ? disp.getMode() : null;
+                if (mode == null && disp != null) mode = disp.getMode();
+                if (mode != null) {
+                    ByteBuffer d = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN);
+                    d.putFloat(mode.getRefreshRate());
+                    d.putInt(mode.getPhysicalWidth());
+                    d.putInt(mode.getPhysicalHeight());
+                    d.putInt(ctx.getResources().getDisplayMetrics().densityDpi);
+                    enqueuePacket(makePacket(TYPE_DISPLAY, d.array()));
+                    LimeLog.info("ANDROIDXR_SENSOR display refreshHz=" + mode.getRefreshRate() + " px="
+                            + mode.getPhysicalWidth() + "x" + mode.getPhysicalHeight());
+                }
+            } catch (Exception e) {
+                LimeLog.warning("ANDROIDXR_SENSOR display info: " + e);
+            }
             Thread sender = new Thread(new Runnable() {
                 @Override public void run() {
                     while (running) {
@@ -200,6 +224,28 @@ public final class AndroidXRSensors {
             closeQuietly();
             return false;
         }
+    }
+
+    /** Build a full packet (header + payload) using the shared sequence counter. */
+    public static byte[] makePacket(int type, byte[] payload) {
+        ByteBuffer b = ByteBuffer.allocate(10 + payload.length).order(ByteOrder.BIG_ENDIAN);
+        b.putInt(MAGIC).put((byte) 1).put((byte) type).putInt((int) seq.incrementAndGet());
+        b.put(payload);
+        return b.array();
+    }
+
+    /** Queue a packet for the UDP sender thread. */
+    public static void enqueuePacket(byte[] pkt) {
+        if (!running) return;
+        if (!queue.offer(pkt)) dropped.incrementAndGet();
+    }
+
+    public static void xrError(String where, Throwable t) {
+        LimeLog.warning("ANDROIDXR_XR error " + where + ": " + t);
+    }
+
+    public static void xrLog(String msg) {
+        LimeLog.info("ANDROIDXR_XR " + msg);
     }
 
     private static byte[] samplePacket(byte type, long timestampNs, float[] values, int n) {

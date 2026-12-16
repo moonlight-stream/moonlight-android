@@ -34,6 +34,19 @@ public class PairingManager {
         this.cryptoProvider = cryptoProvider;
     }
 
+    /**
+     * MoonBridge rejects device names containing bytes <= 0x20 (or &,=,?,#) and
+     * silently falls back to the shared default "roth"; Build.MODEL with spaces
+     * (e.g. "Android XR SDK built for arm64") therefore made every client look
+     * like the same paired device and could fail HTTPS certificate verification
+     * when several "roth" entries existed. Sanitize so each device has its own name.
+     */
+    private static String getPairingDeviceName() {
+        String model = Build.MODEL;
+        if (model == null || model.trim().isEmpty()) return "AndroidXRBridge";
+        return model.trim().replaceAll("[\\s&=?#]+", "_");
+    }
+
     private static X509Certificate parsePemCert(String certPem) {
         try {
             CertificateFactory cf = CertificateFactory.getInstance("X.509");
@@ -74,7 +87,7 @@ public class PairingManager {
                 new String(pemCertBytes, StandardCharsets.UTF_8),
                 new String(pemKeyBytes, StandardCharsets.UTF_8),
                 http.getUniqueId(),
-                Build.MODEL,
+                getPairingDeviceName(),
                 appVersion);
         if (ctx == 0) {
             LimeLog.severe("Failed to allocate pairing context");

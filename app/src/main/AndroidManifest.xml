@@ -13,6 +13,11 @@
     <uses-permission android:name="android.permission.CAPTURE_KEYBOARD" />
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
     <uses-permission android:name="android.permission.HAND_TRACKING" />
+    <!-- Jetpack XR depth maps (DepthMap / DepthEstimationMode): the per-pixel geometry
+         tier is gated on this; it must be declared here before a grant can take effect. -->
+    <uses-permission android:name="android.permission.SCENE_UNDERSTANDING_FINE" />
+    <!-- camera2 DEPTH16 depth fallback/telemetry (opens only when depth is requested). -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA"/>
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA"/>
 
@@ -41,6 +46,9 @@
         android:required="false" />
     <uses-feature
         android:name="android.hardware.sensor.gyroscope"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera"
         android:required="false" />
 
     <!-- Disable legacy input emulation on ChromeOS -->

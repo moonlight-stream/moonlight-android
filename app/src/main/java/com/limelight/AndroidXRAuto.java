@@ -36,6 +36,10 @@ import java.util.LinkedList;
  *   --es videoFormat auto|forceh265|neverh265|forceav1
  *   --ez hdr true|false --ez perfOverlay true|false
  *   --es sensorHost <host> [--ei sensorPort 48020]  start AndroidXRSensors IMU stream
+ *   --ez depth true --ez hands true --ez headPose true --ez depthCamera true
+ *   --ei depthMaxWidth 320 --ei depthFps 10   forwarded to the full-space activity
+ *     (depth needs SCENE_UNDERSTANDING_FINE + a depth Config; depthCamera runs the
+ *      camera2 DEPTH16 fallback alongside XR depth, otherwise it is fallback-only)
  */
 public class AndroidXRAuto extends Activity {
     private static final String CERT_FILE = "androidxr_auto_cert.der";
@@ -162,8 +166,9 @@ public class AndroidXRAuto extends Activity {
                     if (getIntent().hasExtra("hands")) game.putExtra("hands", getIntent().getBooleanExtra("hands", false));
                     if (getIntent().hasExtra("headPose")) game.putExtra("headPose", getIntent().getBooleanExtra("headPose", true));
                     if (getIntent().hasExtra("depth")) game.putExtra("depth", getIntent().getBooleanExtra("depth", false));
-                    if (getIntent().hasExtra("depthMaxWidth")) game.putExtra("depthMaxWidth", getIntent().getIntExtra("depthMaxWidth", 128));
+                    if (getIntent().hasExtra("depthMaxWidth")) game.putExtra("depthMaxWidth", getIntent().getIntExtra("depthMaxWidth", 320));
                     if (getIntent().hasExtra("depthFps")) game.putExtra("depthFps", getIntent().getIntExtra("depthFps", 10));
+                    if (getIntent().hasExtra("depthCamera")) game.putExtra("depthCamera", getIntent().getBooleanExtra("depthCamera", false));
                     if (cert != null) {
                         game.putExtra(Game.EXTRA_SERVER_CERT, cert.getEncoded());
                     }

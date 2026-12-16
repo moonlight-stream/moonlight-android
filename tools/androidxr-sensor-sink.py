@@ -16,17 +16,22 @@ Wire format (big-endian): "AXR1" magic (u32), version u8 (1), type u8, seq u32, 
   9 HAND        t_ns u64, hand u8, joint_count u8, reserved u16,
                 joints: joint_type u8, pos x,y,z f32, quat x,y,z,w f32
  10 DEPTH_CHUNK frame_id u32, chunk_index u16, chunk_count u16, width u16, height u16,
-                view u8 (0 mono, 1 left, 2 right), flags u8 (1=u16 mm depth + u8 confidence,
-                2=confidence present, 4=zlib), t_ns u64, then chunk bytes (<=1200).
-                Full frame layout: depth_mm u16 big-endian [width*height], confidence u8 [...]
+                view u8 (0 mono, 1 left, 2 right, 3 camera2 DEPTH16), flags u8
+                (1=u16 mm depth + u8 confidence, 2=confidence present, 4=zlib), t_ns u64,
+                then chunk bytes (<=1200). Full frame layout: depth_mm u16 big-endian
+                [width*height], confidence u8 [...]. When confidence is present a pixel with
+                confidence == 0 is invalid regardless of its range (the sender already
+                zeroes it; the sink applies the same rule defensively).
 The sink answers every CLOCK_PING with a CLOCK_PONG from the same socket so the
 device can compute offset = ((t2-t1)+(t3-t4))/2 and rtt = (t4-t1)-(t3-t2).
 Device timestamps are nanoseconds since boot (monotonic), never wall-clock.
 """
 import argparse
+import array
 import json
 import os
 import struct
+import sys
 import time
 import zlib
 
@@ -116,12 +121,13 @@ def main():
             elif typ == 10 and len(p) >= 22:
                 fid, cidx, ccount, w, h, view, flags, tns = struct.unpack_from(">IHHHHBBQ", p, 0)
                 chunk = p[22:]
-                fr = depth_frames.setdefault(fid, {"meta": (cidx, ccount, w, h, view, flags, tns),
-                                                    "chunks": {}, "seq": seq, "t": time.monotonic()})
+                key = (fid, view)
+                fr = depth_frames.setdefault(key, {"meta": (cidx, ccount, w, h, view, flags, tns),
+                                                   "chunks": {}, "seq": seq, "t": time.monotonic()})
                 fr["chunks"][cidx] = chunk
                 if len(fr["chunks"]) >= ccount:
                     full = b"".join(fr["chunks"].get(i, b"") for i in range(ccount))
-                    depth_frames.pop(fid, None)
+                    depth_frames.pop(key, None)
                     if flags & 4:
                         try:
                             full = zlib.decompress(full)
@@ -130,22 +136,45 @@ def main():
                             full = b""
                     n = w * h
                     if full and len(full) >= n * 2:
-                        depth = struct.unpack_from(">" + "H" * n, full, 0)
-                        valid = [d for d in depth if d > 0]
+                        depth = array.array("H")
+                        depth.frombytes(full[:n * 2])
+                        if sys.byteorder == "little":
+                            depth.byteswap()
                         conf = full[n * 2:n * 3] if (flags & 2) and len(full) >= n * 3 else b""
+                        valid_count = 0
+                        dropped_zero_conf = 0
+                        dmin = None
+                        dmax = None
+                        dsum = 0
+                        for i in range(n):
+                            d = depth[i]
+                            if d == 0:
+                                continue
+                            if conf and conf[i] == 0:
+                                dropped_zero_conf += 1
+                                continue
+                            valid_count += 1
+                            dsum += d
+                            if dmin is None or d < dmin:
+                                dmin = d
+                            if dmax is None or d > dmax:
+                                dmax = d
                         conf_mean = (sum(conf) / len(conf)) if conf else None
+                        view_name = {0: "mono", 1: "left", 2: "right", 3: "camera2"}.get(view, str(view))
                         rec = {"type": "depth", "seq": seq, "frame_id": fid, "t_ns": tns,
-                               "view": {0: "mono", 1: "left", 2: "right"}.get(view, str(view)),
+                               "view": view_name,
                                "width": w, "height": h,
-                               "valid_px": len(valid), "total_px": n,
-                               "depth_mm_min": min(valid) if valid else None,
-                               "depth_mm_max": max(valid) if valid else None,
-                               "depth_mm_mean": round(sum(valid) / len(valid), 1) if valid else None,
+                               "valid_px": valid_count, "total_px": n,
+                               "zero_conf_depth_px_dropped": dropped_zero_conf,
+                               "depth_mm_min": dmin,
+                               "depth_mm_max": dmax,
+                               "depth_mm_mean": round(dsum / valid_count, 1) if valid_count else None,
                                "confidence_mean": round(conf_mean, 1) if conf_mean is not None else None}
                         if args.depth_out:
                             with open(os.path.join(args.depth_out, f"depth-{seq}-{fid}.bin"), "wb") as df:
                                 df.write(full)
-                        print("depth frame", fid, f"{w}x{h}", "view", view, "valid", len(valid), "/", n,
+                        print("depth frame", fid, f"{w}x{h}", "view", view_name, "valid", valid_count, "/", n,
+                              "dropped_zero_conf", dropped_zero_conf,
                               "mm range", rec["depth_mm_min"], rec["depth_mm_max"], "mean", rec["depth_mm_mean"],
                               "conf", rec["confidence_mean"])
                     else:

@@ -179,7 +179,10 @@ public class AndroidXRAuto extends Activity {
                         @Override
                         public void run() {
                             startActivity(game);
-                            finish();
+                            // Do not finish() here: Android XR rejects launching a
+                            // full-space-managed activity from a finishing source
+                            // activity that was not top-focus before finish. The
+                            // target takes focus and this activity stops normally.
                         }
                     });
                 } catch (Exception e) {

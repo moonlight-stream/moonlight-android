@@ -25,10 +25,15 @@ import androidx.xr.runtime.SessionCreateResult;
 import androidx.xr.runtime.SessionCreateSuccess;
 import androidx.xr.runtime.math.FloatSize2d;
 import androidx.xr.runtime.math.IntSize2d;
+import androidx.xr.runtime.math.Ray;
+import androidx.xr.runtime.math.FloatSize3d;
 import androidx.xr.runtime.math.Pose;
 import androidx.xr.runtime.math.Quaternion;
 import androidx.xr.runtime.math.Vector3;
 import androidx.xr.scenecore.SurfaceEntity;
+import androidx.xr.scenecore.Entity;
+import androidx.xr.scenecore.EntityMoveListener;
+import androidx.xr.scenecore.MovableComponent;
 import androidx.xr.scenecore.Scene;
 import androidx.xr.scenecore.SessionExt;
 import androidx.xr.scenecore.SpatialEnvironment;
@@ -75,6 +80,7 @@ public class XrGameActivity extends Game {
 
     private Session xrSession;
     private SurfaceEntity surfaceEntity;
+    private MovableComponent movable;
     private Handler mainHandler;
     private AndroidXRCameraDepth cameraDepth;
     private boolean setupStarted;
@@ -291,6 +297,40 @@ public class XrGameActivity extends Game {
             }
             surfaceEntity = SurfaceEntity.create(xrSession, pose, shape, stereoMode);
             surfaceEntity.setSurfacePixelDimensions(new IntSize2d(pixW, pixH));
+            // CAD-proven entity UX: custom movable + parent-space pose applied as-is.
+            // Explicit size is required for the system handle affordance on a
+            // SurfaceEntity; moving is user-controlled via the XR system handles.
+            try {
+                final float componentWidth = widthM;
+                final float componentHeight = heightM;
+                java.util.concurrent.Executor xrExecutor = new java.util.concurrent.Executor() {
+                    @Override public void execute(Runnable command) {
+                        runOnUiThread(command);
+                    }
+                };
+                movable = MovableComponent.createCustomMovable(xrSession, true, xrExecutor,
+                        new EntityMoveListener() {
+                            @Override
+                            public void onMoveStart(Entity entity, Ray inputRay, Pose movePose, float scale, Entity parent) {
+                                LimeLog.info("ANDROIDXR_SURFACE move start");
+                            }
+                            @Override
+                            public void onMoveUpdate(Entity entity, Ray inputRay, Pose movePose, float scale) {
+                                entity.setPose(movePose);
+                            }
+                            @Override
+                            public void onMoveEnd(Entity entity, Ray inputRay, Pose movePose, float scale, Entity parent) {
+                                LimeLog.info("ANDROIDXR_SURFACE moved x=" + movePose.getTranslation().getX()
+                                        + " y=" + movePose.getTranslation().getY()
+                                        + " z=" + movePose.getTranslation().getZ());
+                            }
+                        });
+                movable.setSize(new FloatSize3d(componentWidth, componentHeight, 0.05f));
+                surfaceEntity.addComponent(movable);
+                LimeLog.info("ANDROIDXR_SURFACE movable attached size=" + componentWidth + "x" + componentHeight);
+            } catch (Throwable t) {
+                LimeLog.warning("ANDROIDXR_SURFACE movable unavailable: " + t);
+            }
             final Surface streamSurface = surfaceEntity.getSurface();
             LimeLog.info("ANDROIDXR_SURFACE entity " + pixW + "x" + pixH + " at y=" + surfaceY + " z=" + surfaceDistance
                     + " widthM=" + widthM + " heightM=" + heightM + " shape=" + (shapeName == null ? "quad" : shapeName)

@@ -22,6 +22,15 @@ Wire format (big-endian): "AXR1" magic (u32), version u8 (1), type u8, seq u32, 
                 [width*height], confidence u8 [...]. When confidence is present a pixel with
                 confidence == 0 is invalid regardless of its range (the sender already
                 zeroes it; the sink applies the same rule defensively).
+ 11 INPUT     t_ns u64, kind u8 (0 key, 1 motion, 2 controller pose), flags u8
+                (bit0 = joystick source class), source u32, device_id i32, then:
+                key: action u8, repeat u16, key_code i32, meta_state u32, scan_code i32
+                motion: action i32, meta_state u32, button_state u32, pointer_count u8,
+                  axis_count u8, pointers {id i32, tool u8, x f32, y f32, pressure f32},
+                  axes {axis u16, value f32}
+                controller pose: controller_id u8, validity u8, position xyz f32,
+                  rotation xyzw f32, angular_velocity xyz f32, linear_velocity xyz f32,
+                  grip f32, trigger f32, buttons u32, touchpad x/y f32, touchpad_pressed u8
 The sink answers every CLOCK_PING with a CLOCK_PONG from the same socket so the
 device can compute offset = ((t2-t1)+(t3-t4))/2 and rtt = (t4-t1)-(t3-t2).
 Device timestamps are nanoseconds since boot (monotonic), never wall-clock.
@@ -37,7 +46,7 @@ import zlib
 
 MAGIC = 0x41585231
 HDR = struct.Struct(">IBBI")
-TYPES = {1: "gyro", 2: "accel", 3: "rotation", 4: "clock_ping", 5: "clock_pong", 6: "stats", 7: "head_pose", 8: "display", 9: "hand", 10: "depth_chunk"}
+TYPES = {1: "gyro", 2: "accel", 3: "rotation", 4: "clock_ping", 5: "clock_pong", 6: "stats", 7: "head_pose", 8: "display", 9: "hand", 10: "depth_chunk", 11: "input"}
 
 
 def main():
@@ -186,6 +195,45 @@ def main():
                 nowm = time.monotonic()
                 for k in [k for k, v in depth_frames.items() if nowm - v["t"] > 5.0]:
                     depth_frames.pop(k, None)
+            elif typ == 11 and len(p) >= 18:
+                t, kind, flags, source, device = struct.unpack_from(">QBBIi", p, 0)
+                rec = {"type": "input", "seq": seq, "t_ns": t, "kind": kind,
+                       "flags": flags, "source": source, "device_id": device,
+                       "input": None}
+                if kind == 0 and len(p) >= 33:
+                    action, repeat, key_code, meta, scan = struct.unpack_from(">BHiIi", p, 18)
+                    rec["input"] = {"kind": "key", "action": action, "repeat": repeat,
+                                    "key_code": key_code, "meta_state": meta, "scan_code": scan}
+                elif kind == 1 and len(p) >= 32:
+                    action, meta, button, pc, ac = struct.unpack_from(">IiIBB", p, 18)
+                    off = 32
+                    if pc <= 10 and ac <= 64 and len(p) >= off + pc * 17 + ac * 6:
+                        pointers = []
+                        for _i in range(pc):
+                            pid, tool, x, y, pressure = struct.unpack_from(">iBfff", p, off)
+                            pointers.append({"pointer_id": pid, "tool_type": tool, "x": x,
+                                             "y": y, "pressure": pressure})
+                            off += 17
+                        axes = []
+                        for _i in range(ac):
+                            axis, value = struct.unpack_from(">Hf", p, off)
+                            axes.append({"axis": axis, "value": value})
+                            off += 6
+                        rec["input"] = {"kind": "motion", "action": action, "meta_state": meta,
+                                        "button_state": button, "pointers": pointers, "axes": axes}
+                elif kind == 2 and len(p) >= 93:
+                    cid, validity = struct.unpack_from(">BB", p, 18)
+                    vals = struct.unpack_from(">15f", p, 20)
+                    buttons = struct.unpack_from(">I", p, 80)[0]
+                    tx, ty = struct.unpack_from(">ff", p, 84)
+                    pressed = p[92] != 0
+                    rec["input"] = {"kind": "controller_pose", "controller_id": cid,
+                                    "validity": validity,
+                                    "position": list(vals[0:3]), "rotation": list(vals[3:7]),
+                                    "angular_velocity": list(vals[7:10]),
+                                    "linear_velocity": list(vals[10:13]),
+                                    "grip": vals[13], "trigger": vals[14], "buttons": buttons,
+                                    "touchpad_x": tx, "touchpad_y": ty, "touchpad_pressed": pressed}
             elif typ == 4 and len(p) >= 8:
                 t1 = struct.unpack_from(">Q", p)[0]
                 t2 = time.monotonic_ns()

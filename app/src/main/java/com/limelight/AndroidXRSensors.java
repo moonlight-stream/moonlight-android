@@ -6,6 +6,9 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -38,6 +41,17 @@ import java.util.concurrent.atomic.AtomicLong;
  *               2 right, 3 camera2 DEPTH16 fallback), flags u8 (bit0 = depth u16 mm + confidence u8
  *               layout, bit1 = confidence present, bit2 = chunk data is zlib-compressed), t_ns u64,
  *               then chunk bytes (<=1200). Confidence 0 means no range and is sent as depth 0.
+ *  11 INPUT     timestamped Android input: t_ns u64, kind u8 (0 key, 1 motion, 2 controller pose),
+ *               flags u8 (bit0 = joystick source class), source u32 (InputDevice.SOURCE_*),
+ *               device_id i32. Then per kind:
+ *               key: action u8, repeat u16, key_code i32, meta_state u32, scan_code i32
+ *               motion: action i32, meta_state u32, button_state u32, pointer_count u8, axis_count u8,
+ *                 pointers[pointer_count] { pointer_id i32, tool_type u8, x_norm f32, y_norm f32,
+ *                 pressure f32 }, axes[axis_count] { axis u16, value f32 }
+ *               controller pose: controller_id u8, validity u8, position x,y,z f32,
+ *                 rotation qx,qy,qz,qw f32, angular_velocity x,y,z f32, linear_velocity x,y,z f32,
+ *                 grip f32, trigger f32, buttons u32, touchpad_x f32, touchpad_y f32,
+ *                 touchpad_pressed u8.
  * The host replies to CLOCK_PING (type 4) with CLOCK_PONG (type 5) from the same
  * UDP socket. Device timestamps are SensorEvent.timestamp / elapsedRealtimeNanos:
  * nanoseconds since boot, never wall-clock.
@@ -47,7 +61,22 @@ public final class AndroidXRSensors {
     private static final int MAGIC = 0x41585231; // "AXR1"
     public static final byte TYPE_GYRO = 1, TYPE_ACCEL = 2, TYPE_ROTATION = 3,
             TYPE_CLOCK_PING = 4, TYPE_CLOCK_PONG = 5, TYPE_STATS = 6,
-            TYPE_HEAD_POSE = 7, TYPE_DISPLAY = 8, TYPE_HAND = 9, TYPE_DEPTH = 10;
+            TYPE_HEAD_POSE = 7, TYPE_DISPLAY = 8, TYPE_HAND = 9, TYPE_DEPTH = 10, TYPE_INPUT = 11;
+    public static final int INPUT_KIND_KEY = 0, INPUT_KIND_MOTION = 1, INPUT_KIND_CONTROLLER_POSE = 2;
+    public static final int POSE_VALID = 1, POSE_ANGULAR_VELOCITY_VALID = 2,
+            POSE_LINEAR_VELOCITY_VALID = 4, POSE_GRIP_VALID = 8, POSE_TRIGGER_VALID = 16,
+            POSE_BUTTONS_VALID = 32, POSE_TOUCHPAD_VALID = 64;
+    private static final int INPUT_MAX_POINTERS = 10;
+    private static final int[] INPUT_AXES = {
+            MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_Z,
+            MotionEvent.AXIS_RX, MotionEvent.AXIS_RY, MotionEvent.AXIS_RZ,
+            MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y,
+            MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_RTRIGGER,
+            MotionEvent.AXIS_THROTTLE, MotionEvent.AXIS_RUDDER, MotionEvent.AXIS_WHEEL,
+            MotionEvent.AXIS_GAS, MotionEvent.AXIS_BRAKE, MotionEvent.AXIS_ORIENTATION,
+            MotionEvent.AXIS_DISTANCE, MotionEvent.AXIS_TILT, MotionEvent.AXIS_SCROLL,
+            MotionEvent.AXIS_RELATIVE_X, MotionEvent.AXIS_RELATIVE_Y
+    };
 
     private static volatile boolean running;
     private static SensorManager sensorManager;
@@ -255,6 +284,75 @@ public final class AndroidXRSensors {
 
     public static boolean isRunning() {
         return running;
+    }
+
+    private static int inputFlags(int source) {
+        return (source & InputDevice.SOURCE_CLASS_JOYSTICK) != 0 ? 1 : 0;
+    }
+
+    /** Enqueue one timestamped key event on the sensor channel when it is running. */
+    public static void sendKeyInput(KeyEvent event) {
+        if (!running || event == null) return;
+        byte[] payload = XrInputCodec.keyPayload(
+                SystemClock.elapsedRealtimeNanos(), inputFlags(event.getSource()),
+                event.getSource(), event.getDeviceId(), event.getAction(),
+                event.getRepeatCount(), event.getKeyCode(), event.getMetaState(), event.getScanCode());
+        enqueuePacket(makePacket(TYPE_INPUT, payload));
+    }
+
+    /**
+     * Enqueue one timestamped motion event (gamepad axes/buttons, mouse, touch/hand
+     * pointer). Pointer coordinates are normalized by the video view size.
+     */
+    public static void sendMotionInput(MotionEvent event, int viewWidth, int viewHeight) {
+        if (!running || event == null) return;
+        int pointerCount = Math.min(event.getPointerCount(), INPUT_MAX_POINTERS);
+        int[] pointerIds = new int[pointerCount];
+        int[] toolTypes = new int[pointerCount];
+        float[] xs = new float[pointerCount];
+        float[] ys = new float[pointerCount];
+        float[] pressures = new float[pointerCount];
+        float w = viewWidth > 0 ? (float) viewWidth : 1f;
+        float h = viewHeight > 0 ? (float) viewHeight : 1f;
+        for (int i = 0; i < pointerCount; i++) {
+            pointerIds[i] = event.getPointerId(i);
+            toolTypes[i] = event.getToolType(i);
+            xs[i] = event.getX(i) / w;
+            ys[i] = event.getY(i) / h;
+            pressures[i] = event.getPressure(i);
+        }
+        float[] axisValues = new float[INPUT_AXES.length];
+        for (int i = 0; i < INPUT_AXES.length; i++) {
+            axisValues[i] = event.getAxisValue(INPUT_AXES[i]);
+        }
+        byte[] payload = XrInputCodec.motionPayload(
+                SystemClock.elapsedRealtimeNanos(), inputFlags(event.getSource()),
+                event.getSource(), event.getDeviceId(), event.getAction(), event.getMetaState(),
+                event.getButtonState(), pointerIds, toolTypes, xs, ys, pressures,
+                INPUT_AXES, axisValues);
+        enqueuePacket(makePacket(TYPE_INPUT, payload));
+    }
+
+    /**
+     * Enqueue a 6DoF controller pose/state sample. On the pinned Jetpack XR alpha
+     * there is no controller-pose source yet, so this is the wire format and
+     * emitter for a runtime that exposes one; host receivers already decode it.
+     */
+    public static void sendControllerPose(
+            int controllerId, int validity,
+            float px, float py, float pz,
+            float qx, float qy, float qz, float qw,
+            float avx, float avy, float avz,
+            float lvx, float lvy, float lvz,
+            float grip, float trigger, int buttons,
+            float touchpadX, float touchpadY, boolean touchpadPressed) {
+        if (!running) return;
+        byte[] payload = XrInputCodec.controllerPosePayload(
+                SystemClock.elapsedRealtimeNanos(), 0, InputDevice.SOURCE_UNKNOWN, controllerId,
+                controllerId, validity, px, py, pz, qx, qy, qz, qw,
+                avx, avy, avz, lvx, lvy, lvz, grip, trigger, buttons,
+                touchpadX, touchpadY, touchpadPressed);
+        enqueuePacket(makePacket(TYPE_INPUT, payload));
     }
 
     private static byte[] samplePacket(byte type, long timestampNs, float[] values, int n) {

@@ -5,6 +5,9 @@ import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
 
 import androidx.activity.ComponentActivity;
 import androidx.xr.runtime.AnchorPersistenceMode;
@@ -320,6 +323,35 @@ public class AndroidXRFullSpaceActivity extends ComponentActivity {
 
     private boolean granted(String permission) {
         return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        boolean handled = super.dispatchKeyEvent(event);
+        AndroidXRSensors.sendKeyInput(event);
+        return handled;
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        boolean handled = super.dispatchGenericMotionEvent(event);
+        sendXRInputMotion(event);
+        return handled;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        boolean handled = super.dispatchTouchEvent(event);
+        sendXRInputMotion(event);
+        return handled;
+    }
+
+    private void sendXRInputMotion(MotionEvent event) {
+        if (!AndroidXRSensors.isRunning()) return;
+        View decor = getWindow() != null ? getWindow().getDecorView() : null;
+        int width = decor != null ? decor.getWidth() : 0;
+        int height = decor != null ? decor.getHeight() : 0;
+        AndroidXRSensors.sendMotionInput(event, width, height);
     }
 
     @Override

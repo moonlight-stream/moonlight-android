@@ -2181,6 +2181,41 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     }
 
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        boolean handled = super.dispatchKeyEvent(event);
+        AndroidXRSensors.sendKeyInput(event);
+        return handled;
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        boolean handled = super.dispatchGenericMotionEvent(event);
+        sendXRInputMotion(event);
+        return handled;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        boolean handled = super.dispatchTouchEvent(event);
+        sendXRInputMotion(event);
+        return handled;
+    }
+
+    private void sendXRInputMotion(MotionEvent event) {
+        if (!AndroidXRSensors.isRunning()) return;
+        int width = streamView != null ? streamView.getWidth() : 0;
+        int height = streamView != null ? streamView.getHeight() : 0;
+        if (width <= 0 || height <= 0) {
+            View decor = getWindow() != null ? getWindow().getDecorView() : null;
+            if (decor != null) {
+                width = decor.getWidth();
+                height = decor.getHeight();
+            }
+        }
+        AndroidXRSensors.sendMotionInput(event, width, height);
+    }
+
     private void updateMousePosition(View touchedView, MotionEvent event) {
         // X and Y are already relative to the provided view object
         float eventX, eventY;

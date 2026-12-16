@@ -33,6 +33,10 @@ import java.util.concurrent.atomic.AtomicLong;
  *   8 DISPLAY   refresh_hz f32, width_px u32, height_px u32, density_dpi u32 (sent on start)
  *   9 HAND      t_ns u64, hand u8 (0 left, 1 right), joint_count u8, reserved u16,
  *               joint_count * { joint_type u8 (HandJointType ordinal), pos x,y,z f32, quat x,y,z,w f32 } (~30 Hz)
+ *  10 DEPTH     chunked depth frame (see AndroidXRXrSensors.sendDepth): meta = frame_id u32,
+ *               chunk_index u16, chunk_count u16, width u16, height u16, view u8 (0 mono, 1 left,
+ *               2 right), flags u8 (bit0 = depth u16 mm + confidence u8 layout, bit1 = confidence
+ *               present, bit2 = chunk data is zlib-compressed), t_ns u64, then chunk bytes (<=1200)
  * The host replies to CLOCK_PING (type 4) with CLOCK_PONG (type 5) from the same
  * UDP socket. Device timestamps are SensorEvent.timestamp / elapsedRealtimeNanos:
  * nanoseconds since boot, never wall-clock.
@@ -42,7 +46,7 @@ public final class AndroidXRSensors {
     private static final int MAGIC = 0x41585231; // "AXR1"
     public static final byte TYPE_GYRO = 1, TYPE_ACCEL = 2, TYPE_ROTATION = 3,
             TYPE_CLOCK_PING = 4, TYPE_CLOCK_PONG = 5, TYPE_STATS = 6,
-            TYPE_HEAD_POSE = 7, TYPE_DISPLAY = 8, TYPE_HAND = 9;
+            TYPE_HEAD_POSE = 7, TYPE_DISPLAY = 8, TYPE_HAND = 9, TYPE_DEPTH = 10;
 
     private static volatile boolean running;
     private static SensorManager sensorManager;

@@ -161,6 +161,9 @@ public class AndroidXRAuto extends Activity {
                     }
                     if (getIntent().hasExtra("hands")) game.putExtra("hands", getIntent().getBooleanExtra("hands", false));
                     if (getIntent().hasExtra("headPose")) game.putExtra("headPose", getIntent().getBooleanExtra("headPose", true));
+                    if (getIntent().hasExtra("depth")) game.putExtra("depth", getIntent().getBooleanExtra("depth", false));
+                    if (getIntent().hasExtra("depthMaxWidth")) game.putExtra("depthMaxWidth", getIntent().getIntExtra("depthMaxWidth", 128));
+                    if (getIntent().hasExtra("depthFps")) game.putExtra("depthFps", getIntent().getIntExtra("depthFps", 10));
                     if (cert != null) {
                         game.putExtra(Game.EXTRA_SERVER_CERT, cert.getEncoded());
                     }

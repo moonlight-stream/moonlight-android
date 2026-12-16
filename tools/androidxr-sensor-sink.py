@@ -15,18 +15,24 @@ Wire format (big-endian): "AXR1" magic (u32), version u8 (1), type u8, seq u32, 
   8 DISPLAY     refresh_hz f32, width_px u32, height_px u32, density_dpi u32
   9 HAND        t_ns u64, hand u8, joint_count u8, reserved u16,
                 joints: joint_type u8, pos x,y,z f32, quat x,y,z,w f32
+ 10 DEPTH_CHUNK frame_id u32, chunk_index u16, chunk_count u16, width u16, height u16,
+                view u8 (0 mono, 1 left, 2 right), flags u8 (1=u16 mm depth + u8 confidence,
+                2=confidence present, 4=zlib), t_ns u64, then chunk bytes (<=1200).
+                Full frame layout: depth_mm u16 big-endian [width*height], confidence u8 [...]
 The sink answers every CLOCK_PING with a CLOCK_PONG from the same socket so the
 device can compute offset = ((t2-t1)+(t3-t4))/2 and rtt = (t4-t1)-(t3-t2).
 Device timestamps are nanoseconds since boot (monotonic), never wall-clock.
 """
 import argparse
 import json
+import os
 import struct
 import time
+import zlib
 
 MAGIC = 0x41585231
 HDR = struct.Struct(">IBBI")
-TYPES = {1: "gyro", 2: "accel", 3: "rotation", 4: "clock_ping", 5: "clock_pong", 6: "stats", 7: "head_pose", 8: "display", 9: "hand"}
+TYPES = {1: "gyro", 2: "accel", 3: "rotation", 4: "clock_ping", 5: "clock_pong", 6: "stats", 7: "head_pose", 8: "display", 9: "hand", 10: "depth_chunk"}
 
 
 def main():
@@ -36,6 +42,7 @@ def main():
     ap.add_argument("--jsonl", help="append samples as JSON lines to this file")
     ap.add_argument("--samples", type=int, default=0, help="exit after this many sample packets (0=run forever)")
     ap.add_argument("--print", action="store_true", help="print every sample")
+    ap.add_argument("--depth-out", help="directory to write reassembled depth frames (.bin)")
     args = ap.parse_args()
 
     sock = __import__("socket").socket(__import__("socket").AF_INET, __import__("socket").SOCK_DGRAM)
@@ -47,6 +54,9 @@ def main():
     seen_seqs = set()
     first_seq = None
     max_seq = 0
+    depth_frames = {}
+    if args.depth_out:
+        os.makedirs(args.depth_out, exist_ok=True)
     last_report = time.monotonic()
     try:
         while True:
@@ -103,6 +113,50 @@ def main():
                     off += 29
                 rec = {"type": "hand", "seq": seq, "t_ns": t,
                        "hand": "left" if hand == 0 else "right", "joints": joints}
+            elif typ == 10 and len(p) >= 22:
+                fid, cidx, ccount, w, h, view, flags, tns = struct.unpack_from(">IHHHHBBQ", p, 0)
+                chunk = p[22:]
+                fr = depth_frames.setdefault(fid, {"meta": (cidx, ccount, w, h, view, flags, tns),
+                                                    "chunks": {}, "seq": seq, "t": time.monotonic()})
+                fr["chunks"][cidx] = chunk
+                if len(fr["chunks"]) >= ccount:
+                    full = b"".join(fr["chunks"].get(i, b"") for i in range(ccount))
+                    depth_frames.pop(fid, None)
+                    if flags & 4:
+                        try:
+                            full = zlib.decompress(full)
+                        except Exception as ex:
+                            print("depth zlib error:", ex)
+                            full = b""
+                    n = w * h
+                    if full and len(full) >= n * 2:
+                        depth = struct.unpack_from(">" + "H" * n, full, 0)
+                        valid = [d for d in depth if d > 0]
+                        conf = full[n * 2:n * 3] if (flags & 2) and len(full) >= n * 3 else b""
+                        conf_mean = (sum(conf) / len(conf)) if conf else None
+                        rec = {"type": "depth", "seq": seq, "frame_id": fid, "t_ns": tns,
+                               "view": {0: "mono", 1: "left", 2: "right"}.get(view, str(view)),
+                               "width": w, "height": h,
+                               "valid_px": len(valid), "total_px": n,
+                               "depth_mm_min": min(valid) if valid else None,
+                               "depth_mm_max": max(valid) if valid else None,
+                               "depth_mm_mean": round(sum(valid) / len(valid), 1) if valid else None,
+                               "confidence_mean": round(conf_mean, 1) if conf_mean is not None else None}
+                        if args.depth_out:
+                            with open(os.path.join(args.depth_out, f"depth-{seq}-{fid}.bin"), "wb") as df:
+                                df.write(full)
+                        print("depth frame", fid, f"{w}x{h}", "view", view, "valid", len(valid), "/", n,
+                              "mm range", rec["depth_mm_min"], rec["depth_mm_max"], "mean", rec["depth_mm_mean"],
+                              "conf", rec["confidence_mean"])
+                    else:
+                        rec = {"type": "depth", "seq": seq, "frame_id": fid, "width": w, "height": h,
+                               "error": "truncated"}
+                else:
+                    rec = None
+                # expire incomplete frames
+                nowm = time.monotonic()
+                for k in [k for k, v in depth_frames.items() if nowm - v["t"] > 5.0]:
+                    depth_frames.pop(k, None)
             elif typ == 4 and len(p) >= 8:
                 t1 = struct.unpack_from(">Q", p)[0]
                 t2 = time.monotonic_ns()

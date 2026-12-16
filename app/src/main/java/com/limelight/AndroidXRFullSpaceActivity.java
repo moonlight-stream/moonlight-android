@@ -54,15 +54,39 @@ public class AndroidXRFullSpaceActivity extends ComponentActivity {
             xrSession = ((SessionCreateSuccess) res).getSession();
             final boolean wantHands = getIntent().getBooleanExtra("hands", false);
             final boolean wantHeadPose = getIntent().getBooleanExtra("headPose", true);
-            try {
-                xrSession.configure(new Config(PlaneTrackingMode.DISABLED,
-                        wantHands ? HandTrackingMode.BOTH : HandTrackingMode.DISABLED,
-                        DeviceTrackingMode.LAST_KNOWN, DepthEstimationMode.DISABLED,
-                        AnchorPersistenceMode.DISABLED, FaceTrackingMode.DISABLED, GeospatialMode.DISABLED));
-            } catch (Exception e) {
-                LimeLog.warning("ANDROIDXR_FULLSPACE config: " + e);
+            final boolean wantDepth = getIntent().getBooleanExtra("depth", false);
+            final int depthMaxWidth = getIntent().getIntExtra("depthMaxWidth", 128);
+            final int depthFps = getIntent().getIntExtra("depthFps", 10);
+            // Depth estimation can be rejected on runtimes without depth support
+            // (the emulator rejects it with XR_ERROR_FEATURE_UNSUPPORTED). Configure
+            // it first, then fall back to the base config so head/hand tracking and
+            // the stream still work when depth is unavailable.
+            boolean depthConfigured = false;
+            if (wantDepth) {
+                try {
+                    xrSession.configure(new Config(PlaneTrackingMode.DISABLED,
+                            wantHands ? HandTrackingMode.BOTH : HandTrackingMode.DISABLED,
+                            DeviceTrackingMode.LAST_KNOWN, DepthEstimationMode.SMOOTH_ONLY,
+                            AnchorPersistenceMode.DISABLED, FaceTrackingMode.DISABLED, GeospatialMode.DISABLED));
+                    depthConfigured = true;
+                } catch (Exception e) {
+                    LimeLog.warning("ANDROIDXR_FULLSPACE depth unavailable: " + e);
+                }
             }
-            LimeLog.info("ANDROIDXR_FULLSPACE xrSensors headPose=" + wantHeadPose + " hands=" + wantHands);
+            if (!depthConfigured) {
+                try {
+                    xrSession.configure(new Config(PlaneTrackingMode.DISABLED,
+                            wantHands ? HandTrackingMode.BOTH : HandTrackingMode.DISABLED,
+                            DeviceTrackingMode.LAST_KNOWN, DepthEstimationMode.DISABLED,
+                            AnchorPersistenceMode.DISABLED, FaceTrackingMode.DISABLED, GeospatialMode.DISABLED));
+                } catch (Exception e) {
+                    LimeLog.warning("ANDROIDXR_FULLSPACE config: " + e);
+                }
+            }
+            final boolean useDepth = wantDepth && depthConfigured;
+            LimeLog.info("ANDROIDXR_FULLSPACE xrSensors headPose=" + wantHeadPose + " hands=" + wantHands
+                    + " depth=" + useDepth + " (requested=" + wantDepth + ")"
+                    + " depthMaxWidth=" + depthMaxWidth + " depthFps=" + depthFps);
             try {
                 Scene scene = SessionExt.getScene(xrSession);
                 if (scene != null) {
@@ -92,8 +116,9 @@ public class AndroidXRFullSpaceActivity extends ComponentActivity {
             if (wantHands && checkSelfPermission("android.permission.HAND_TRACKING") != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[] { "android.permission.HAND_TRACKING" }, 4201);
             }
-            if (wantHeadPose || wantHands) {
-                AndroidXRXrSensors.start(xrSession, wantHeadPose, wantHands, this);
+            if (wantHeadPose || wantHands || useDepth) {
+                AndroidXRXrSensors.start(xrSession, wantHeadPose, wantHands, useDepth,
+                        depthMaxWidth, depthFps, this);
             }
         } catch (Throwable t) {
             LimeLog.severe("ANDROIDXR_FULLSPACE error: " + t);

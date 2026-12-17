@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.xr.arcore.ArDevice
+import androidx.xr.scenecore.SurfaceEntity
+import androidx.xr.runtime.math.Quaternion
+import androidx.xr.runtime.math.Vector3
+import android.os.Handler
+import android.os.Looper
 import androidx.xr.arcore.Hand
 import androidx.xr.arcore.HandJointType
 import androidx.xr.runtime.Session
@@ -41,6 +46,13 @@ import java.util.zip.Deflater
  * session config (SMOOTH_ONLY or RAW_ONLY; SMOOTH_AND_RAW is SDK-refused).
  */
 object AndroidXRXrSensors {
+	// "Follow me" mode: the caller hands the stereo SurfaceEntity here; the head-pose
+	// loop re-anchors it in front of the gaze each update (~66 Hz), so the stereo
+	// screen is always in view regardless of head orientation.
+	@Volatile @JvmField var followEntity: SurfaceEntity? = null
+	private val followMainHandler = Handler(Looper.getMainLooper())
+	private val mainHandler = Handler(Looper.getMainLooper())
+
     private const val DEPTH_CHUNK = 1200
     private const val DEPTH_META = 22
     private const val DEPTH_PUMP_MS = 33L
@@ -84,6 +96,17 @@ object AndroidXRXrSensors {
                             device.update()
                             val pose = device.state.value.devicePose
                             if (pose != null) {
+                                val fe = followEntity
+                                if (fe != null) {
+                                    mainHandler.post {
+                                        try {
+                                            fe.setPose(pose.compose(Pose(Vector3(0f, 0f, -2f), Quaternion())))
+                                        } catch (e: Throwable) {
+                                            val now2 = SystemClock.elapsedRealtime()
+                                            if (now2 - lastError > 2000) { lastError = now2; AndroidXRSensors.xrError("follow", e) }
+                                        }
+                                    }
+                                }
                                 val bb = ByteBuffer.allocate(8 + 12 + 16).order(ByteOrder.BIG_ENDIAN)
                                 bb.putLong(SystemClock.elapsedRealtimeNanos())
                                 putPose(bb, pose)

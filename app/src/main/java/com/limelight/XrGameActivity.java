@@ -304,6 +304,13 @@ public class XrGameActivity extends Game {
                 LimeLog.info("ANDROIDXR_SURFACE stereo quad widened to " + widthM + "x" + heightM);
             }
             surfaceEntity = SurfaceEntity.create(xrSession, pose, shape, stereoMode);
+            // "Follow me": re-anchor the stereo surface in front of the gaze each frame
+            // so it is always in view (KYTY_STEREO_SBS companion; see AndroidXRXrSensors).
+            if (getIntent().getBooleanExtra("followView", false)) {
+                androidx.xr.arcore.ArDevice.getInstance(xrSession);
+                AndroidXRXrSensors.followEntity = surfaceEntity;
+                getIntent().putExtra("headPose", true);
+            }
             surfaceEntity.setSurfacePixelDimensions(new IntSize2d(
                     stereoMode != SurfaceEntity.StereoMode.MONO ? pixW * 2 : pixW, pixH));
             // CAD-proven entity UX: custom movable + parent-space pose applied as-is.

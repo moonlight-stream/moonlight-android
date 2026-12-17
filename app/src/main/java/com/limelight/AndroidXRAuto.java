@@ -58,6 +58,12 @@ public class AndroidXRAuto extends Activity {
                 ? getIntent().getStringExtra("pcName") : "Sunshine host";
 
         // Optional stream/prefs overrides + display mode + sensor channel.
+        com.limelight.nvstream.NvConnection.ForceTcpRemote = getIntent().getBooleanExtra("forceTcp", false);
+        // followView needs the head pose loop active
+        if (getIntent().getBooleanExtra("followView", false)) {
+            getIntent().putExtra("headPose", true);
+        }
+
         final String displayMode = getIntent().getStringExtra("displayMode") != null
                 ? getIntent().getStringExtra("displayMode") : "window";
         final boolean fullSpace = "fullspace".equalsIgnoreCase(displayMode) || getIntent().getBooleanExtra("fullSpace", false);

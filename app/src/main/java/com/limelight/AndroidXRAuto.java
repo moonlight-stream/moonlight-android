@@ -63,6 +63,10 @@ public class AndroidXRAuto extends Activity {
         if (getIntent().getBooleanExtra("followView", false)) {
             getIntent().putExtra("headPose", true);
         }
+        // VR mode: opaque black environment for the XR surface
+        if (getIntent().getBooleanExtra("vr", false)) {
+            game.putExtra("vr", true);
+        }
 
         final String displayMode = getIntent().getStringExtra("displayMode") != null
                 ? getIntent().getStringExtra("displayMode") : "window";

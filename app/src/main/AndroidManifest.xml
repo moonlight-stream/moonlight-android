@@ -204,6 +204,8 @@
             android:name=".AndroidXROptionsActivity"
             android:exported="true"
             android:label="Moonlight XR"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.xroptions"
             android:theme="@style/AppTheme">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

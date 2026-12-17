@@ -12,18 +12,16 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
  * In-app launcher for the Android XR display modes.
  *
- * The adb-only AndroidXRAuto activity remains the headless entry point, but
- * this screen lets a user open Moonlight XR from the launcher, enter/pick a
- * paired host, choose 2D window / 2D full / 3D spatial surface, optionally
- * start the XR sensor channel, and launch without adb commands.
+ * The adb-only AndroidXRAuto activity remains the low-level entry point, but
+ * this screen lets a user open Moonlight XR from the launcher, pick a paired
+ * host/app, and directly launch 2D window, 2D full, or 3D spatial mode without
+ * any adb commands.
  */
 public class AndroidXROptionsActivity extends Activity {
     private static final String PREF_HOST = "androidxr_options_host";
@@ -33,7 +31,6 @@ public class AndroidXROptionsActivity extends Activity {
 
     private EditText hostInput;
     private EditText appInput;
-    private RadioGroup modeGroup;
     private CheckBox sensorsBox;
     private TextView status;
 
@@ -43,10 +40,8 @@ public class AndroidXROptionsActivity extends Activity {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         String hostExtra = getIntent().getStringExtra("host");
         String appExtra = getIntent().getStringExtra("appName");
-        String modeExtra = getIntent().getStringExtra("displayMode");
         String host = hostExtra != null ? hostExtra : prefs.getString(PREF_HOST, "");
         String app = appExtra != null ? appExtra : prefs.getString(PREF_APP, "Desktop");
-        String mode = modeExtra != null ? modeExtra : prefs.getString(PREF_MODE, "window");
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -64,7 +59,7 @@ public class AndroidXROptionsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView hint = new TextView(this);
-        hint.setText("2D uses a normal Android window or fill mode. 3D uses the movable spatial surface (not stereoscopic VR).");
+        hint.setText("2D uses a normal Android window or fill mode. 3D Spatial uses the movable XR surface with the 2D video on it (not stereoscopic VR).");
         hint.setTextSize(14);
         hint.setPadding(0, pad / 2, 0, pad);
         root.addView(hint);
@@ -73,7 +68,7 @@ public class AndroidXROptionsActivity extends Activity {
         hostInput = new EditText(this);
         hostInput.setSingleLine(true);
         hostInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        hostInput.setHint("e.g. 192.0.2.10 or hostname");
+        hostInput.setHint("e.g. host address");
         hostInput.setText(host);
         root.addView(hostInput, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -85,40 +80,19 @@ public class AndroidXROptionsActivity extends Activity {
         root.addView(appInput, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        root.addView(label("Display mode"));
-        modeGroup = new RadioGroup(this);
-        modeGroup.setOrientation(RadioGroup.VERTICAL);
-        RadioButton w = new RadioButton(this);
-        w.setId(101);
-        w.setText("2D Window (normal system window)");
-        RadioButton f = new RadioButton(this);
-        f.setId(102);
-        f.setText("2D Full (fill screen)");
-        RadioButton x = new RadioButton(this);
-        x.setId(103);
-        x.setText("3D Spatial (movable XR surface)");
-        modeGroup.addView(w);
-        modeGroup.addView(f);
-        modeGroup.addView(x);
-        root.addView(modeGroup);
-        if ("xr".equalsIgnoreCase(mode)) x.setChecked(true);
-        else if ("full".equalsIgnoreCase(mode)) f.setChecked(true);
-        else w.setChecked(true);
-
         sensorsBox = new CheckBox(this);
         sensorsBox.setText("Enable XR sensors (hands, depth, camera fallback; heavier)");
         sensorsBox.setChecked(prefs.getBoolean(PREF_SENSORS, false));
         root.addView(sensorsBox);
 
+        root.addView(label("Launch display mode"));
+        root.addView(modeButton("Launch 2D Window", "window"));
+        root.addView(modeButton("Launch 2D Full", "full"));
+        root.addView(modeButton("Launch 3D Spatial", "xr"));
+
         status = new TextView(this);
         status.setPadding(0, pad / 2, 0, pad / 2);
         root.addView(status);
-
-        Button launch = new Button(this);
-        launch.setText("Launch");
-        launch.setOnClickListener(v -> launch());
-        root.addView(launch, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Button normal = new Button(this);
         normal.setText("Open Moonlight (pair / manage PCs)");
@@ -137,7 +111,16 @@ public class AndroidXROptionsActivity extends Activity {
         return tv;
     }
 
-    private void launch() {
+    private Button modeButton(String label, String mode) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setOnClickListener(v -> launch(mode));
+        b.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return b;
+    }
+
+    private void launch(String mode) {
         String host = hostInput.getText().toString().trim();
         String app = appInput.getText().toString().trim();
         if (host.isEmpty()) {
@@ -145,10 +128,6 @@ public class AndroidXROptionsActivity extends Activity {
             return;
         }
         if (app.isEmpty()) app = "Desktop";
-        String mode = "window";
-        int checked = modeGroup.getCheckedRadioButtonId();
-        if (checked == 102) mode = "full";
-        else if (checked == 103) mode = "xr";
 
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         prefs.edit()

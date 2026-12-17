@@ -34,6 +34,7 @@ import android.view.MotionEvent;
 import android.view.Surface;
 import android.widget.Toast;
 
+import com.limelight.HeadLookController;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.utils.UiHelper;
@@ -1260,6 +1261,15 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             leftStickY |= maxByMagnitude(leftStickY, defaultContext.leftStickY);
             rightStickX |= maxByMagnitude(rightStickX, defaultContext.rightStickX);
             rightStickY |= maxByMagnitude(rightStickY, defaultContext.rightStickY);
+            // Head-look override: the XR head pose drives the camera (VIVR-style
+            // head look) when enabled — replaces the physical right stick.
+            if (HeadLookController.enabled) {
+                short[] hl = new short[2];
+                if (HeadLookController.computeStick(hl)) {
+                    rightStickX = hl[0];
+                    rightStickY = hl[1];
+                }
+            }
         }
 
         if (originalContext.mouseEmulationActive) {

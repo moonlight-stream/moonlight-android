@@ -96,6 +96,7 @@ object AndroidXRXrSensors {
                             device.update()
                             val pose = device.state.value.devicePose
                             if (pose != null) {
+                                HeadLookController.feedHeadPose(pose)
                                 val fe = followEntity
                                 if (fe != null) {
                                     mainHandler.post {

@@ -201,6 +201,16 @@
             <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
         </activity>
             <activity
+            android:name=".AndroidXROptionsActivity"
+            android:exported="true"
+            android:label="Moonlight XR"
+            android:theme="@style/AppTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
             android:name=".AndroidXRAuto"
             android:exported="true"
             android:excludeFromRecents="true"

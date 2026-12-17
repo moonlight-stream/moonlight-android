@@ -63,10 +63,6 @@ public class AndroidXRAuto extends Activity {
         if (getIntent().getBooleanExtra("followView", false)) {
             getIntent().putExtra("headPose", true);
         }
-        // VR mode: opaque black environment for the XR surface
-        if (getIntent().getBooleanExtra("vr", false)) {
-            game.putExtra("vr", true);
-        }
 
         final String displayMode = getIntent().getStringExtra("displayMode") != null
                 ? getIntent().getStringExtra("displayMode") : "window";
@@ -181,6 +177,8 @@ public class AndroidXRAuto extends Activity {
                     if (getIntent().hasExtra("depthMaxWidth")) game.putExtra("depthMaxWidth", getIntent().getIntExtra("depthMaxWidth", 320));
                     if (getIntent().hasExtra("depthFps")) game.putExtra("depthFps", getIntent().getIntExtra("depthFps", 10));
                     if (getIntent().hasExtra("depthCamera")) game.putExtra("depthCamera", getIntent().getBooleanExtra("depthCamera", false));
+                    // VR mode: opaque black environment for the XR surface
+                    if (getIntent().getBooleanExtra("vr", false)) game.putExtra("vr", true);
                     if (getIntent().hasExtra("surfaceShape")) game.putExtra("surfaceShape", getIntent().getStringExtra("surfaceShape"));
                     if (getIntent().hasExtra("stereo")) game.putExtra("stereo", getIntent().getStringExtra("stereo"));
                     if (getIntent().hasExtra("surfaceWidth")) game.putExtra("surfaceWidth", getIntent().getFloatExtra("surfaceWidth", 3.2f));

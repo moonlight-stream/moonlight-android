@@ -179,6 +179,7 @@ public class AndroidXRAuto extends Activity {
                     if (getIntent().hasExtra("depthCamera")) game.putExtra("depthCamera", getIntent().getBooleanExtra("depthCamera", false));
                     // VR mode: opaque black environment for the XR surface
                     if (getIntent().getBooleanExtra("vr", false)) game.putExtra("vr", true);
+                    if (getIntent().getBooleanExtra("headLook", false)) game.putExtra("headLook", true);
                     if (getIntent().hasExtra("surfaceShape")) game.putExtra("surfaceShape", getIntent().getStringExtra("surfaceShape"));
                     if (getIntent().hasExtra("stereo")) game.putExtra("stereo", getIntent().getStringExtra("stereo"));
                     if (getIntent().hasExtra("surfaceWidth")) game.putExtra("surfaceWidth", getIntent().getFloatExtra("surfaceWidth", 3.2f));

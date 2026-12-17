@@ -119,6 +119,14 @@ public class XrGameActivity extends Game {
     protected void onCreate(Bundle savedInstanceState) {
         getIntent().putExtra("androidxrExternalSurface", true);
         super.onCreate(savedInstanceState);
+        // headLook: the XR head pose drives the game camera via a virtual right stick
+        if (getIntent().getBooleanExtra("headLook", false)) {
+            HeadLookController.enabled = true;
+            HeadLookController.reset();
+            LimeLog.info("ANDROIDXR_SURFACE headLook enabled (deadzone "
+                    + HeadLookController.deadzoneDeg + "°, full "
+                    + HeadLookController.fullDeflectionDeg + "°)");
+        }
         mainHandler = new Handler(Looper.getMainLooper());
         wantHands = getIntent().getBooleanExtra("hands", false);
         wantHeadPose = getIntent().getBooleanExtra("headPose", true);

@@ -233,8 +233,8 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:5.5.0'
     implementation 'org.jmdns:jmdns:3.6.3'
     implementation 'com.github.cgutman:ShieldControllerExtensions:1.0.1'
-    implementation 'androidx.xr.runtime:runtime:1.1.0-alpha03'
-    implementation 'androidx.xr.scenecore:scenecore:1.0.1'
+    implementation 'androidx.xr.runtime:runtime:1.1.0-alpha04'
+    implementation 'androidx.xr.scenecore:scenecore:1.1.0-alpha03'
     implementation 'androidx.xr.arcore:arcore:1.1.0-alpha03'
     implementation 'androidx.activity:activity:1.10.0'
 

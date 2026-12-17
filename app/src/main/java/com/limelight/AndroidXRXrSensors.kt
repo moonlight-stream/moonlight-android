@@ -100,7 +100,14 @@ object AndroidXRXrSensors {
                                 if (fe != null) {
                                     mainHandler.post {
                                         try {
-                                            fe.setPose(pose.compose(Pose(Vector3(0f, 0f, -2f), Quaternion())))
+                                            // Rotation-only follow: the ArDevice pose rides the LOCAL
+                                            // space (which tracks the head) — composing its position
+                                            // as world-space double-counts head motion and drifts
+                                            // the panel off-view. Pivot around the room origin with
+                                            // the head ROTATION alone.
+                                            val rot = pose.rotation
+                                            val fwd = rot * Vector3(0f, 0f, -2f)
+                                            fe.setPose(Pose(fwd, rot))
                                         } catch (e: Throwable) {
                                             val now2 = SystemClock.elapsedRealtime()
                                             if (now2 - lastError > 2000) { lastError = now2; AndroidXRSensors.xrError("follow", e) }

@@ -311,8 +311,15 @@ public class XrGameActivity extends Game {
                 AndroidXRXrSensors.followEntity = surfaceEntity;
                 getIntent().putExtra("headPose", true);
             }
-            surfaceEntity.setSurfacePixelDimensions(new IntSize2d(
-                    stereoMode != SurfaceEntity.StereoMode.MONO ? pixW * 2 : pixW, pixH));
+            // REFERENCE SBS TEST MODE (referenceSbs=true): the documented pattern exactly —
+            // Quad + SIDE_BY_SIDE at create, no pixel-dimension override, surface takes the
+            // stream's own size. Isolates the compositor split from fork-side overrides.
+            if (!getIntent().getBooleanExtra("referenceSbs", false)) {
+                surfaceEntity.setSurfacePixelDimensions(new IntSize2d(
+                        stereoMode != SurfaceEntity.StereoMode.MONO ? pixW * 2 : pixW, pixH));
+            } else {
+                LimeLog.info("ANDROIDXR_SURFACE REFERENCE mode: quad+SIDE_BY_SIDE, no pixel-dim override, dims from stream");
+            }
             // CAD-proven entity UX: custom movable + parent-space pose applied as-is.
             // Explicit size is required for the system handle affordance on a
             // SurfaceEntity; moving is user-controlled via the XR system handles.
@@ -390,7 +397,10 @@ public class XrGameActivity extends Game {
      */
     private boolean applyAndVerify(HandTrackingMode handMode, DepthEstimationMode depthMode) {
         try {
-            xrSession.configure(new Config(PlaneTrackingMode.DISABLED, handMode, DeviceTrackingMode.LAST_KNOWN,
+            // DeviceTrackingMode.LAST_KNOWN pins the LOCAL space to the head (the space rides
+            // with you), which makes world-anchored surfaces move with the head — the opposite
+            // of a world-locked panel. Use the device's own world origin instead.
+            xrSession.configure(new Config(PlaneTrackingMode.DISABLED, handMode, androidx.xr.runtime.DeviceTrackingMode.SPATIAL,
                     depthMode, AnchorPersistenceMode.DISABLED, FaceTrackingMode.DISABLED, GeospatialMode.DISABLED));
         } catch (Throwable t) {
             LimeLog.warning("ANDROIDXR_SURFACE config hands=" + handMode + " depth=" + depthMode + " rejected: " + t);
@@ -399,7 +409,7 @@ public class XrGameActivity extends Game {
         try {
             Config c = xrSession.getConfig();
             boolean ok = c != null && c.getHandTracking() == handMode && c.getDepthEstimation() == depthMode
-                    && c.getDeviceTracking() == DeviceTrackingMode.LAST_KNOWN;
+                    && c.getDeviceTracking() == androidx.xr.runtime.DeviceTrackingMode.SPATIAL;
             if (!ok) {
                 LimeLog.warning("ANDROIDXR_SURFACE config read-back mismatch for hands=" + handMode
                         + " depth=" + depthMode + ": " + (c == null ? "null"

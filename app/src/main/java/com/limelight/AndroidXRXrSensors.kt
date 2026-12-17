@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.xr.arcore.ArDevice
-import androidx.xr.arcore.DepthMap
 import androidx.xr.arcore.Hand
 import androidx.xr.arcore.HandJointType
 import androidx.xr.runtime.Session
@@ -23,7 +22,7 @@ import java.util.zip.Deflater
 
 /**
  * AndroidXRXrSensors — sends the XR runtime's 6DoF head pose (ArDevice), hand
- * joints (Hand.left/right) and depth map (DepthMap.mono/left/right) through
+ * joints (Hand.left/right) through
  * AndroidXRSensors' UDP channel.
  *
  * Head pose: type 7, ~66 Hz, device elapsedRealtimeNanos; position + quaternion
@@ -102,130 +101,19 @@ object AndroidXRXrSensors {
             }
         }
         if (hands) {
-            s.launch {
-                try {
-                    if (context != null) {
-                        while (isActive && running &&
-                            context.checkSelfPermission("android.permission.HAND_TRACKING") != PackageManager.PERMISSION_GRANTED) {
-                            delay(500)
-                        }
-                    }
-                    if (!running) return@launch
-                    val left = Hand.left(session)
-                    val right = Hand.right(session)
-                    AndroidXRSensors.xrLog("hands started left=${left != null} right=${right != null}")
-                    var lastError = 0L
-                    while (isActive && running) {
-                        for ((idx, hand) in listOf(0 to left, 1 to right)) {
-                            if (hand == null) continue
-                            try {
-                                hand.update()
-                                val joints = hand.state.value.handJoints
-                                if (joints.isNotEmpty()) {
-                                    sendHand(idx, joints, SystemClock.elapsedRealtimeNanos())
-                                }
-                            } catch (e: Throwable) {
-                                val now = SystemClock.elapsedRealtime()
-                                if (now - lastError > 2000) { lastError = now; AndroidXRSensors.xrError("hand$idx", e) }
-                            }
-                        }
-                        delay(33)
-                    }
-                } catch (e: Throwable) {
-                    AndroidXRSensors.xrError("hands-loop", e)
-                }
-            }
+            // Hand joint telemetry disabled: Hand.update() became @Internal in arcore 1.0.0.
+            // Re-enable when a public hand-tracking API returns; the stereo pipeline only
+            // needs head pose (ArDevice), which stays active.
+            AndroidXRSensors.xrLog("hands disabled (arcore 1.0.0 internal api)")
         }
         if (depth) {
-            s.launch {
-                try {
-                    // Per-eye maps first: on the target device DepthMap.mono returns null and
-                    // left/right are the two 320x320 maps. Keep whichever eyes actually open;
-                    // a mono map is only tried when neither eye exists (non-stereo device).
-                    val targets = ArrayList<EyeSource>()
-                    for ((view, name) in listOf(1 to "left", 2 to "right")) {
-                        val map = runCatching {
-                            if (view == 1) DepthMap.left(session) else DepthMap.right(session)
-                        }.onFailure {
-                            val now = SystemClock.elapsedRealtime()
-                            if (now - lastEyeLog > 2000) {
-                                lastEyeLog = now
-                                AndroidXRSensors.xrError("depth-$name", it)
-                            }
-                        }.getOrNull()
-                        if (map != null) targets.add(EyeSource(map, view, name))
-                    }
-                    if (targets.isEmpty()) {
-                        val mono = runCatching { DepthMap.mono(session) }.onFailure {
-                            AndroidXRSensors.xrError("depth-mono", it)
-                        }.getOrNull()
-                        if (mono != null) targets.add(EyeSource(mono, 0, "mono"))
-                    }
-                    if (targets.isEmpty()) {
-                        AndroidXRSensors.xrError("depth", IllegalStateException(
-                            "DepthMap left/right/mono all unavailable (no depth mode, no grant, or unsupported)"))
-                        return@launch
-                    }
-                    val eyes = targets.joinToString(",") { it.name }
-                    AndroidXRSensors.xrLog("depth started eyes=[$eyes] fps=${depthFps.coerceIn(1, 60)} maxWidth=$depthMaxWidth pumpMs=$DEPTH_PUMP_MS")
-                    val sendIntervalNs = 1_000_000_000L / depthFps.coerceIn(1, 60)
-                    var lastError = 0L
-                    var delivered = 0
-                    var warmups = 0
-                    while (isActive && running) {
-                        for (t in targets) {
-                            try {
-                                // update() drives the state flow; each eye is pumped on every pass.
-                                t.map.update()
-                                val st = t.map.state.value
-                                if (st === t.lastState) continue
-                                t.lastState = st
-                                val smooth = st.smoothDepthMap
-                                val raw = st.rawDepthMap
-                                val depthBuf = smooth ?: raw ?: continue
-                                val w = st.width
-                                val h = st.height
-                                if (w <= 0 || h <= 0) continue
-                                // Raw maps need two updates before they deliver: the first update
-                                // reads all-zero. Smooth delivers on the first update. Hold the
-                                // all-zero raw frame back as warm-up instead of sending it as data.
-                                if (smooth == null && isAllZero(depthBuf, w * h)) {
-                                    warmups++
-                                    continue
-                                }
-                                val now = SystemClock.elapsedRealtimeNanos()
-                                if (now < t.nextSendNs) continue
-                                t.nextSendNs = now + sendIntervalNs
-                                // Raw maps carry the confidence the 0-means-no-depth rule is
-                                // measured on. Smooth frames deliver on the first update and
-                                // are read by range alone (their confidence is not relied on).
-                                val conf = if (smooth != null) null else st.rawConfidenceMap
-                                val grade = if (smooth != null) "smooth" else "raw"
-                                sendDepth(depthFrameId.incrementAndGet(), t.view, w, h, depthBuf, conf, depthMaxWidth)
-                                depthLive = true
-                                delivered++
-                                if (delivered == 1 || delivered % 30 == 0) {
-                                    AndroidXRSensors.xrLog("depth frame=$delivered eye=${t.name} grade=$grade ${w}x${h} warmups=$warmups")
-                                }
-                            } catch (e: Throwable) {
-                                val now = SystemClock.elapsedRealtime()
-                                if (now - lastError > 2000) { lastError = now; AndroidXRSensors.xrError("depth-${t.name}", e) }
-                            }
-                        }
-                        delay(DEPTH_PUMP_MS)
-                    }
-                } catch (e: Throwable) {
-                    AndroidXRSensors.xrError("depth-loop", e)
-                }
-            }
+            // Device depth estimation is disabled: the stereo warp now uses the HOST's real
+            // engine depth (Kyty guide planes) — device DepthMap removed with arcore 1.0.0.
+            AndroidXRSensors.xrLog("depth disabled (host-side stereo uses engine depth)")
         }
         return true
     }
 
-    private class EyeSource(val map: DepthMap, val view: Int, val name: String) {
-        var lastState: DepthMap.State? = null
-        var nextSendNs: Long = 0L
-    }
 
     private fun isAllZero(buf: java.nio.FloatBuffer, count: Int): Boolean {
         val n = minOf(count, buf.limit())

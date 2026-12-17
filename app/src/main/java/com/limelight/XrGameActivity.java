@@ -295,8 +295,17 @@ public class XrGameActivity extends Game {
             } else if ("tb".equalsIgnoreCase(stereoName) || "top_bottom".equalsIgnoreCase(stereoName)) {
                 stereoMode = SurfaceEntity.StereoMode.TOP_BOTTOM;
             }
+            // A stereo (SBS/TB) stream carries both eyes: the surface must be double-width so each
+            // eye sees a full-aspect view instead of a letterboxed half on a 16:9 quad.
+            if (stereoMode != SurfaceEntity.StereoMode.MONO && shape instanceof SurfaceEntity.Shape.Quad) {
+                // Each eye keeps the full 16:9 quad for itself; the SBS surface is twice as wide (32:9).
+                widthM *= 2f;
+                shape = new SurfaceEntity.Shape.Quad(new FloatSize2d(widthM, heightM));
+                LimeLog.info("ANDROIDXR_SURFACE stereo quad widened to " + widthM + "x" + heightM);
+            }
             surfaceEntity = SurfaceEntity.create(xrSession, pose, shape, stereoMode);
-            surfaceEntity.setSurfacePixelDimensions(new IntSize2d(pixW, pixH));
+            surfaceEntity.setSurfacePixelDimensions(new IntSize2d(
+                    stereoMode != SurfaceEntity.StereoMode.MONO ? pixW * 2 : pixW, pixH));
             // CAD-proven entity UX: custom movable + parent-space pose applied as-is.
             // Explicit size is required for the system handle affordance on a
             // SurfaceEntity; moving is user-controlled via the XR system handles.

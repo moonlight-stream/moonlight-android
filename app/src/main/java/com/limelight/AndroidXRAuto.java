@@ -171,6 +171,11 @@ public class AndroidXRAuto extends Activity {
                     if (getIntent().hasExtra("depthMaxWidth")) game.putExtra("depthMaxWidth", getIntent().getIntExtra("depthMaxWidth", 320));
                     if (getIntent().hasExtra("depthFps")) game.putExtra("depthFps", getIntent().getIntExtra("depthFps", 10));
                     if (getIntent().hasExtra("depthCamera")) game.putExtra("depthCamera", getIntent().getBooleanExtra("depthCamera", false));
+                    if (getIntent().hasExtra("surfaceShape")) game.putExtra("surfaceShape", getIntent().getStringExtra("surfaceShape"));
+                    if (getIntent().hasExtra("stereo")) game.putExtra("stereo", getIntent().getStringExtra("stereo"));
+                    if (getIntent().hasExtra("surfaceWidth")) game.putExtra("surfaceWidth", getIntent().getFloatExtra("surfaceWidth", 3.2f));
+                    if (getIntent().hasExtra("surfaceDistance")) game.putExtra("surfaceDistance", getIntent().getFloatExtra("surfaceDistance", -2.0f));
+                    if (getIntent().hasExtra("surfaceY")) game.putExtra("surfaceY", getIntent().getFloatExtra("surfaceY", -0.1f));
                     if (cert != null) {
                         game.putExtra(Game.EXTRA_SERVER_CERT, cert.getEncoded());
                     }

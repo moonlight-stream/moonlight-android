@@ -8,30 +8,40 @@ import android.preference.PreferenceManager;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 /**
- * In-app launcher for the Android XR display modes.
+ * In-app launcher for Moonlight's Android XR viewing modes.
  *
- * The adb-only AndroidXRAuto activity remains the low-level entry point, but
- * this screen lets a user open Moonlight XR from the launcher, pick a paired
- * host/app, and directly launch 2D window, 2D full, or 3D spatial mode without
- * any adb commands.
+ * The 2D video stream can be shown in a normal window, full-screen fill, or
+ * on a movable spatial SurfaceEntity. The spatial surface is still a 2D video
+ * panel; true stereoscopic display needs a host SBS/TB stream (the current
+ * GTA VI/Kyty host is mono).
  */
 public class AndroidXROptionsActivity extends Activity {
     private static final String PREF_HOST = "androidxr_options_host";
     private static final String PREF_APP = "androidxr_options_app";
     private static final String PREF_MODE = "androidxr_options_mode";
-    private static final String PREF_SENSORS = "androidxr_options_sensors";
+    private static final String PREF_HEAVY = "androidxr_options_sensors";
+    private static final String PREF_HEADPOSE = "androidxr_options_headpose";
+    private static final String PREF_SHAPE = "androidxr_options_shape";
+    private static final String PREF_STEREO = "androidxr_options_stereo";
+    private static final String[] SHAPES = {"quad", "sphere", "hemisphere"};
+    private static final String[] STEREOS = {"mono", "sbs", "tb"};
 
     private EditText hostInput;
     private EditText appInput;
-    private CheckBox sensorsBox;
+    private CheckBox headPoseBox;
+    private CheckBox heavyBox;
+    private Spinner shapeSpinner;
+    private Spinner stereoSpinner;
     private TextView status;
 
     @Override
@@ -42,12 +52,14 @@ public class AndroidXROptionsActivity extends Activity {
         String appExtra = getIntent().getStringExtra("appName");
         String host = hostExtra != null ? hostExtra : prefs.getString(PREF_HOST, "");
         String app = appExtra != null ? appExtra : prefs.getString(PREF_APP, "Desktop");
+        String shape = prefs.getString(PREF_SHAPE, "quad");
+        String stereo = prefs.getString(PREF_STEREO, "mono");
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (24 * getResources().getDisplayMetrics().density);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
         root.setPadding(pad, pad, pad, pad);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
 
@@ -59,8 +71,8 @@ public class AndroidXROptionsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView hint = new TextView(this);
-        hint.setText("2D uses a normal Android window or fill mode. 3D Spatial uses the movable XR surface with the 2D video on it (not stereoscopic VR).");
-        hint.setTextSize(14);
+        hint.setText("All launch modes show the host's 2D video. \"Spatial\" puts that 2D video on a movable XR surface; it is not stereoscopic 3D unless the host sends SBS/TB video.");
+        hint.setTextSize(13);
         hint.setPadding(0, pad / 2, 0, pad);
         root.addView(hint);
 
@@ -80,15 +92,39 @@ public class AndroidXROptionsActivity extends Activity {
         root.addView(appInput, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        sensorsBox = new CheckBox(this);
-        sensorsBox.setText("Enable XR sensors (hands, depth, camera fallback; heavier)");
-        sensorsBox.setChecked(prefs.getBoolean(PREF_SENSORS, false));
-        root.addView(sensorsBox);
-
         root.addView(label("Launch display mode"));
         root.addView(modeButton("Launch 2D Window", "window"));
         root.addView(modeButton("Launch 2D Full", "full"));
-        root.addView(modeButton("Launch 3D Spatial", "xr"));
+        root.addView(modeButton("Launch Spatial (2D video)", "xr"));
+
+        root.addView(label("Spatial surface"));
+        shapeSpinner = new Spinner(this);
+        ArrayAdapter<String> shapeAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item,
+                new String[]{"Quad (flat panel)", "Sphere (wrap)", "Hemisphere"});
+        shapeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        shapeSpinner.setAdapter(shapeAdapter);
+        shapeSpinner.setSelection(indexOf(SHAPES, shape));
+        root.addView(row("Shape", shapeSpinner));
+
+        stereoSpinner = new Spinner(this);
+        ArrayAdapter<String> stereoAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item,
+                new String[]{"Mono (current host)", "Side-by-side (host stereo)", "Top-bottom (host stereo)"});
+        stereoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        stereoSpinner.setAdapter(stereoAdapter);
+        stereoSpinner.setSelection(indexOf(STEREOS, stereo));
+        root.addView(row("Video layout", stereoSpinner));
+
+        headPoseBox = new CheckBox(this);
+        headPoseBox.setText("Send head-pose telemetry (head-look bridge; no hands/depth)");
+        headPoseBox.setChecked(prefs.getBoolean(PREF_HEADPOSE, false));
+        root.addView(headPoseBox);
+
+        heavyBox = new CheckBox(this);
+        heavyBox.setText("Send hands + depth telemetry (+ camera fallback; heavier)");
+        heavyBox.setChecked(prefs.getBoolean(PREF_HEAVY, false));
+        root.addView(heavyBox);
 
         status = new TextView(this);
         status.setPadding(0, pad / 2, 0, pad / 2);
@@ -104,11 +140,30 @@ public class AndroidXROptionsActivity extends Activity {
         setContentView(scroll);
     }
 
+    private static int indexOf(String[] values, String value) {
+        for (int i = 0; i < values.length; i++) {
+            if (values[i].equalsIgnoreCase(value)) return i;
+        }
+        return 0;
+    }
+
     private TextView label(String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setPadding(0, (int)(12 * getResources().getDisplayMetrics().density), 0, 0);
+        tv.setPadding(0, (int)(10 * getResources().getDisplayMetrics().density), 0, 0);
         return tv;
+    }
+
+    private LinearLayout row(String label, Spinner spinner) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setPadding(0, 0, (int)(8 * getResources().getDisplayMetrics().density), 0);
+        row.addView(tv);
+        row.addView(spinner, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
     }
 
     private Button modeButton(String label, String mode) {
@@ -128,13 +183,20 @@ public class AndroidXROptionsActivity extends Activity {
             return;
         }
         if (app.isEmpty()) app = "Desktop";
+        String shape = SHAPES[Math.max(0, Math.min(SHAPES.length - 1, shapeSpinner.getSelectedItemPosition()))];
+        String stereo = STEREOS[Math.max(0, Math.min(STEREOS.length - 1, stereoSpinner.getSelectedItemPosition()))];
+        boolean heavy = heavyBox.isChecked();
+        boolean headPose = headPoseBox.isChecked() || heavy;
 
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         prefs.edit()
                 .putString(PREF_HOST, host)
                 .putString(PREF_APP, app)
                 .putString(PREF_MODE, mode)
-                .putBoolean(PREF_SENSORS, sensorsBox.isChecked())
+                .putBoolean(PREF_HEADPOSE, headPoseBox.isChecked())
+                .putBoolean(PREF_HEAVY, heavy)
+                .putString(PREF_SHAPE, shape)
+                .putString(PREF_STEREO, stereo)
                 .apply();
 
         Intent i = new Intent(this, AndroidXRAuto.class);
@@ -145,19 +207,24 @@ public class AndroidXROptionsActivity extends Activity {
         i.putExtra("fps", 60);
         i.putExtra("bitrate", 8000);
         i.putExtra("videoFormat", "neverh265");
-        // Keep the XR sensor/camera streams opt-in; view-only 3D must not open
-        // the glasses camera just for head/hand/depth telemetry.
-        if (sensorsBox.isChecked()) {
+        i.putExtra("surfaceShape", shape);
+        i.putExtra("stereo", stereo);
+        if (headPose) {
             i.putExtra("sensorHost", host);
             i.putExtra("sensorPort", 48020);
-            i.putExtra("hands", true);
-            i.putExtra("depth", true);
-            i.putExtra("depthCamera", true);
             i.putExtra("headPose", true);
         } else {
             i.putExtra("headPose", false);
         }
-        status.setText("Launching " + mode + " mode on " + host + "...");
+        if (heavy) {
+            i.putExtra("hands", true);
+            i.putExtra("depth", true);
+            i.putExtra("depthCamera", true);
+        }
+        status.setText("Launching " + mode + " on " + host + "...");
         startActivity(i);
+        // The options task must leave the foreground so the launched Game /
+        // XrGameActivity (which may be full-space) is visible immediately.
+        finishAndRemoveTask();
     }
 }

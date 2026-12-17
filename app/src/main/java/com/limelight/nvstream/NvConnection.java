@@ -124,7 +124,15 @@ public class NvConnection {
         }
     }
 
+    // Force the TCP streamer regardless of network detection (adb reverse / cable
+    // streaming where UDP cannot traverse). Set from the launch intent extra "forceTcp".
+    public static volatile boolean ForceTcpRemote = false;
+
     private int detectServerConnectionType() {
+        if (ForceTcpRemote) {
+            return StreamConfiguration.STREAM_CFG_REMOTE;
+        }
+
         ConnectivityManager connMgr = (ConnectivityManager) appContext.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             Network activeNetwork = connMgr.getActiveNetwork();

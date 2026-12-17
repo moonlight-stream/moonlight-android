@@ -239,10 +239,13 @@ public class XrGameActivity extends Game {
                         SpatialEnvironment env = scene.getSpatialEnvironment();
                         env.setPreferredSpatialEnvironment(
                                 new SpatialEnvironment.SpatialEnvironmentPreference(null, null));
-                        env.setPreferredPassthroughOpacity(1f);
+                        // "vr" extra: 0f passthrough = fully opaque black world (VR);
+                        // default 1f = full camera passthrough (MR).
+                        float ptOpacity = getIntent().getBooleanExtra("vr", false) ? 0f : 1f;
+                        env.setPreferredPassthroughOpacity(ptOpacity);
                         LimeLog.info("ANDROIDXR_SURFACE room passthrough preferred="
                                 + env.getPreferredPassthroughOpacity() + " current=" + env.getCurrentPassthroughOpacity()
-                                + " noEnvironmentPreference=true");
+                                + " vr=" + getIntent().getBooleanExtra("vr", false));
                     } catch (Throwable t) {
                         LimeLog.warning("ANDROIDXR_SURFACE room policy refused: " + t);
                     }

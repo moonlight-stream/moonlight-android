@@ -46,9 +46,11 @@ data class ControllerVisualState(
 )
 
 sealed interface ControllerTouchEvent {
-    data class Down(val pointerId: Int, val componentId: String, val normX: Float, val normY: Float) : ControllerTouchEvent
-    data class Move(val pointerId: Int, val componentId: String, val normX: Float, val normY: Float, val deltaX: Float, val deltaY: Float) : ControllerTouchEvent
-    data class Up(val pointerId: Int, val componentId: String, val normX: Float, val normY: Float) : ControllerTouchEvent
+    val componentId: String
+
+    data class Down(val pointerId: Int, override val componentId: String, val normX: Float, val normY: Float) : ControllerTouchEvent
+    data class Move(val pointerId: Int, override val componentId: String, val normX: Float, val normY: Float, val deltaX: Float, val deltaY: Float) : ControllerTouchEvent
+    data class Up(val pointerId: Int, override val componentId: String, val normX: Float, val normY: Float) : ControllerTouchEvent
 }
 
 @Composable

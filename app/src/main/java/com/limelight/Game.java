@@ -31,6 +31,9 @@ import com.limelight.preferences.GlPreferences;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamView;
+import com.limelight.ui.controller.LiveInputDispatcher;
+import com.limelight.ui.controller.LiveStreamOverlayHost;
+import androidx.activity.ComponentActivity;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
@@ -89,7 +92,7 @@ import java.security.cert.X509Certificate;
 import java.util.Locale;
 
 
-public class Game extends Activity implements SurfaceHolder.Callback,
+public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         OnGenericMotionListener, OnTouchListener, NvConnectionListener, EvdevListener,
         OnSystemUiVisibilityChangeListener, GameGestures, StreamView.InputCallbacks,
         PerfOverlayListener, UsbDriverService.UsbDriverStateListener, View.OnKeyListener {
@@ -113,6 +116,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private ControllerHandler controllerHandler;
     private KeyboardTranslator keyboardTranslator;
     private VirtualController virtualController;
+    private LiveInputDispatcher liveInputDispatcher;
 
     private PreferenceConfiguration prefConfig;
     private SharedPreferences tombstonePrefs;
@@ -513,6 +517,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             virtualController.refreshLayout();
             virtualController.show();
         }
+
+        // Mount Moonlight Rust Compose + Custom Canvas overlay (Xbox, Nintendo, Custom, Keyboard, Settings)
+        liveInputDispatcher = LiveStreamOverlayHost.attach(
+                this,
+                (FrameLayout) streamView.getParent(),
+                () -> conn,
+                this::toggleKeyboard,
+                this::finish
+        );
 
         if (prefConfig.usbDriver) {
             // Start the USB driver
@@ -1087,6 +1100,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onPause() {
+        if (liveInputDispatcher != null) {
+            liveInputDispatcher.releaseAll();
+        }
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
             if (controllerHandler != null) {
@@ -2335,6 +2351,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
                 // Stop processing controller input
+                if (liveInputDispatcher != null) {
+                    liveInputDispatcher.releaseAll();
+                }
                 controllerHandler.stop();
 
                 // Ungrab input

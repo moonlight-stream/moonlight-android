@@ -8,6 +8,7 @@ license.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+moonlight-controller-editor-core = { path = "../controller-editor-core" }
 moonlight-controller-profile = { path = "../controller-profile" }
 moonlight-core = { path = "../core" }
 moonlight-input-engine = { path = "../input-engine" }

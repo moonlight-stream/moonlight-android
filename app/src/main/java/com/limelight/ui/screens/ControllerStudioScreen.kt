@@ -245,6 +245,44 @@ fun ControllerStudioScreen(
                         Text("Inspector: ${selectedComp.label}", style = MaterialTheme.typography.titleMedium, color = palette.lunarAccent)
                         Text("Binding: ${selectedComp.bindingSummary}", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                         Text("Size: ${(selectedComp.width * 100).toInt()}% × ${(selectedComp.height * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    undoStack.add(profile)
+                                    redoStack.clear()
+                                    profile = profile.copy(
+                                        components = profile.components.map { c ->
+                                            if (c.id == selectedComp.id) {
+                                                c.copy(
+                                                    width = (c.width * 0.88f).coerceAtLeast(0.045f),
+                                                    height = (c.height * 0.88f).coerceAtLeast(0.06f),
+                                                )
+                                            } else c
+                                        },
+                                    )
+                                },
+                                label = { Text("Size −") },
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    undoStack.add(profile)
+                                    redoStack.clear()
+                                    profile = profile.copy(
+                                        components = profile.components.map { c ->
+                                            if (c.id == selectedComp.id) {
+                                                c.copy(
+                                                    width = (c.width * 1.14f).coerceAtMost(0.36f),
+                                                    height = (c.height * 1.14f).coerceAtMost(0.56f),
+                                                )
+                                            } else c
+                                        },
+                                    )
+                                },
+                                label = { Text("Size +") },
+                            )
+                        }
                     }
                 }
             }

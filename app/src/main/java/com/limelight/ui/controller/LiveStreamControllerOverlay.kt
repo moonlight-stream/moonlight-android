@@ -322,12 +322,13 @@ fun LiveStreamControllerOverlay(
                 }
             }
 
-            // 3. Compact Layout-Editing Bar (only visible while dragging/resizing buttons)
+            // 3. Compact Layout-Editing Bar (drag, resize selected or all buttons, delete, reset, save)
             if (editMode) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 10.dp)
+                        .horizontalScroll(rememberScrollState())
                         .clip(MaterialTheme.shapes.large)
                         .lunarGlassSurface(cornerRadius = 18.dp, active = true)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -335,58 +336,61 @@ fun LiveStreamControllerOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (selectedComp != null) "Drag: ${selectedComp.label}" else "Drag any button to move",
+                        text = if (selectedComp != null) "${selectedComp.label}" else "All Controls",
                         style = MaterialTheme.typography.labelMedium,
-                        color = palette.textPrimary,
+                        color = palette.lunarAccent,
                     )
-                    if (selectedComp != null) {
-                        FilterChip(
-                            selected = false,
-                            onClick = {
-                                profile = profile.copy(
-                                    components = profile.components.map { c ->
-                                        if (c.id == selectedComp.id) {
-                                            c.copy(
-                                                width = (c.width - 0.015f).coerceAtLeast(0.045f),
-                                                height = (c.height - 0.02f).coerceAtLeast(0.06f),
-                                            )
-                                        } else c
-                                    },
-                                )
-                            },
-                            label = { Text("−") },
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = {
-                                profile = profile.copy(
-                                    components = profile.components.map { c ->
-                                        if (c.id == selectedComp.id) {
-                                            c.copy(
-                                                width = (c.width + 0.015f).coerceAtMost(0.32f),
-                                                height = (c.height + 0.02f).coerceAtMost(0.50f),
-                                            )
-                                        } else c
-                                    },
-                                )
-                            },
-                            label = { Text("+") },
-                        )
-                        if (selectedComp.id.startsWith("custom_")) {
-                            FilterChip(
-                                selected = false,
-                                onClick = {
-                                    profile = profile.copy(
-                                        components = profile.components.filterNot { it.id == selectedComp.id },
-                                    )
-                                    selectedEditId = null
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            val targetId = selectedComp?.id
+                            profile = profile.copy(
+                                components = profile.components.map { c ->
+                                    if (targetId == null || c.id == targetId) {
+                                        c.copy(
+                                            width = (c.width * 0.88f).coerceAtLeast(0.045f),
+                                            height = (c.height * 0.88f).coerceAtLeast(0.06f),
+                                        )
+                                    } else c
                                 },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                label = { Text("Del") },
                             )
-                        }
+                            saveCustomProfile(context, profile)
+                        },
+                        label = { Text(if (selectedComp != null) "Size −" else "All −") },
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            val targetId = selectedComp?.id
+                            profile = profile.copy(
+                                components = profile.components.map { c ->
+                                    if (targetId == null || c.id == targetId) {
+                                        c.copy(
+                                            width = (c.width * 1.14f).coerceAtMost(0.36f),
+                                            height = (c.height * 1.14f).coerceAtMost(0.56f),
+                                        )
+                                    } else c
+                                },
+                            )
+                            saveCustomProfile(context, profile)
+                        },
+                        label = { Text(if (selectedComp != null) "Size +" else "All +") },
+                    )
+                    if (selectedComp != null && selectedComp.id.startsWith("custom_")) {
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                profile = profile.copy(
+                                    components = profile.components.filterNot { it.id == selectedComp.id },
+                                )
+                                saveCustomProfile(context, profile)
+                                selectedEditId = null
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            label = { Text("Del") },
+                        )
                     }
                     FilterChip(
                         selected = false,

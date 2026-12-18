@@ -8,7 +8,6 @@ import java.nio.file.StandardCopyOption
 import java.util.zip.ZipInputStream
 
 apply plugin: 'com.android.application'
-apply plugin: 'org.jetbrains.kotlin.android'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
 def DEPS_ORGANIZATION = "moonlight-stream"
@@ -156,10 +155,6 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
         coreLibraryDesugaringEnabled true
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
     }
 
     lint {

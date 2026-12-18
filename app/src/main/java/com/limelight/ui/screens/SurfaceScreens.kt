@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -67,6 +69,7 @@ fun StreamingScreen(
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
+                .safeDrawingPadding()
                 .padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -88,6 +91,8 @@ fun ControllerOnlyScreen(
 ) {
     val palette = LocalLunarPalette.current
 
+    var lastInputLabel by remember { mutableStateOf("Ready") }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -97,13 +102,22 @@ fun ControllerOnlyScreen(
             profile = profile,
             materialPreset = material,
             opacity = opacity,
-            onTouchEvent = onTouchEvent,
+            onTouchEvent = { ev ->
+                lastInputLabel = when (ev) {
+                    is ControllerTouchEvent.Down -> "DOWN: ${ev.componentId}"
+                    is ControllerTouchEvent.Move -> "MOVE: ${ev.componentId}"
+                    is ControllerTouchEvent.Up -> "UP: ${ev.componentId}"
+                }
+                onTouchEvent(ev)
+            },
         )
 
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(12.dp)
+                .fillMaxWidth()
+                .safeDrawingPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
                 .clip(MaterialTheme.shapes.large)
                 .lunarGlassSurface(active = true)
                 .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -111,7 +125,14 @@ fun ControllerOnlyScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(palette.statusConnected))
-            Text("Controller-Only · $hostName (No Video/Audio)", style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+            Text(
+                text = "Controller-Only · $lastInputLabel",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             FilterChip(selected = false, onClick = onExit, label = { Text("End") })
         }
     }
@@ -134,6 +155,7 @@ fun RemoteDesktopScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
+            .safeDrawingPadding()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

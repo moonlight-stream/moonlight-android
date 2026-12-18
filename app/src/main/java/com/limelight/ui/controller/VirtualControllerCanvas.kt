@@ -98,7 +98,7 @@ fun VirtualControllerCanvas(
                             val pid = change.id.value.toInt()
 
                             if (change.pressed && !change.previousPressed) {
-                                val hit = hitTestComponent(profile.components, normX, normY, a11y.leftHandedLayout)
+                                val hit = hitTestComponent(profile.components, normX, normY, w, h, a11y.leftHandedLayout)
                                 if (hit != null) {
                                     activePointers[change.id] = hit.id
                                     pointerLastPos[change.id] = Offset(normX, normY)
@@ -106,7 +106,7 @@ fun VirtualControllerCanvas(
                                         toggledSet[hit.id] = !(toggledSet[hit.id] ?: false)
                                     }
                                     if (hit.kind == ComponentKind.AnalogJoystick || hit.kind == ComponentKind.KeyboardJoystick) {
-                                        stickOffsets[hit.id] = computeStickVisualOffset(hit, normX, normY, a11y.leftHandedLayout)
+                                        stickOffsets[hit.id] = computeStickVisualOffset(hit, normX, normY, w, h, a11y.leftHandedLayout)
                                     }
                                     if (hit.hapticFeedback && a11y.hapticStrength > 0.05f) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -121,7 +121,7 @@ fun VirtualControllerCanvas(
                                     pointerLastPos[change.id] = Offset(normX, normY)
                                     val comp = profile.components.find { it.id == compId }
                                     if (comp != null && (comp.kind == ComponentKind.AnalogJoystick || comp.kind == ComponentKind.KeyboardJoystick)) {
-                                        stickOffsets[comp.id] = computeStickVisualOffset(comp, normX, normY, a11y.leftHandedLayout)
+                                        stickOffsets[comp.id] = computeStickVisualOffset(comp, normX, normY, w, h, a11y.leftHandedLayout)
                                     }
                                     latestOnTouch(
                                         ControllerTouchEvent.Move(
@@ -173,17 +173,48 @@ fun VirtualControllerCanvas(
     }
 }
 
+private fun componentPixelSize(
+    comp: VirtualComponentSpec,
+    canvasWidth: Float,
+    canvasHeight: Float,
+): Pair<Float, Float> {
+    val rawW = comp.width * canvasWidth
+    val rawH = comp.height * canvasHeight
+    return when {
+        comp.kind == ComponentKind.AnalogJoystick ||
+            comp.kind == ComponentKind.KeyboardJoystick ||
+            comp.kind == ComponentKind.DirectionalPad ||
+            comp.shape == ComponentShape.Circle ||
+            comp.shape == ComponentShape.Diamond -> {
+            val side = min(rawW, rawH).coerceAtLeast(36f)
+            side to side
+        }
+        comp.kind == ComponentKind.Touchpad -> rawW to rawH
+        else -> {
+            val w = rawW.coerceAtLeast(48f)
+            val h = rawH.coerceAtMost(w * 0.72f).coerceAtLeast(34f)
+            w to h
+        }
+    }
+}
+
 private fun hitTestComponent(
     components: List<VirtualComponentSpec>,
     normX: Float,
     normY: Float,
+    canvasWidth: Float,
+    canvasHeight: Float,
     leftHanded: Boolean,
 ): VirtualComponentSpec? {
+    val px = normX * canvasWidth
+    val py = normY * canvasHeight
     for (i in components.indices.reversed()) {
         val c = components[i]
-        val cx = if (leftHanded) 1f - c.x else c.x
-        if (kotlin.math.abs(normX - cx) <= c.width * 0.5f &&
-            kotlin.math.abs(normY - c.y) <= c.height * 0.5f
+        val cx = (if (leftHanded) 1f - c.x else c.x) * canvasWidth
+        val cy = c.y * canvasHeight
+        val (w, h) = componentPixelSize(c, canvasWidth, canvasHeight)
+        if (kotlin.math.abs(px - cx) <= w * 0.5f &&
+            kotlin.math.abs(py - cy) <= h * 0.5f
         ) {
             return c
         }
@@ -195,13 +226,17 @@ private fun computeStickVisualOffset(
     comp: VirtualComponentSpec,
     normX: Float,
     normY: Float,
+    canvasWidth: Float,
+    canvasHeight: Float,
     leftHanded: Boolean,
 ): Offset {
-    val cx = if (leftHanded) 1f - comp.x else comp.x
-    val rx = (comp.width * 0.5f).coerceAtLeast(0.01f)
-    val ry = (comp.height * 0.5f).coerceAtLeast(0.01f)
-    var dx = (normX - cx) / rx
-    var dy = (normY - comp.y) / ry
+    val cx = (if (leftHanded) 1f - comp.x else comp.x) * canvasWidth
+    val cy = comp.y * canvasHeight
+    val (w, h) = componentPixelSize(comp, canvasWidth, canvasHeight)
+    val rx = (w * 0.5f).coerceAtLeast(1f)
+    val ry = (h * 0.5f).coerceAtLeast(1f)
+    var dx = (normX * canvasWidth - cx) / rx
+    var dy = (normY * canvasHeight - cy) / ry
     val mag = hypot(dx, dy)
     if (mag > 1f) {
         dx /= mag
@@ -225,8 +260,7 @@ private fun DrawScope.drawVirtualComponent(
 ) {
     val cx = (if (leftHanded) 1f - comp.x else comp.x) * size.width
     val cy = comp.y * size.height
-    val w = comp.width * size.width
-    val h = comp.height * size.height
+    val (w, h) = componentPixelSize(comp, size.width, size.height)
     val active = isPressed || isToggled
     val scale = if (isPressed) 0.94f else 1.0f
     val sw = w * scale

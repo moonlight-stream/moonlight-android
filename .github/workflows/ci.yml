@@ -42,6 +42,14 @@ jobs:
       - name: Build and check
         run: ./gradlew build
 
+      - name: Upload debug APK
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: debug-apk
+          path: app/build/outputs/apk/nonRoot/debug/*.apk
+          if-no-files-found: ignore
+
       - name: Upload lint reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

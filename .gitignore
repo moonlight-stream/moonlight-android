@@ -45,3 +45,6 @@ app/.externalNativeBuild/
 
 # Prebuilt dependencies
 libs/
+
+# Rust build artifacts
+target/

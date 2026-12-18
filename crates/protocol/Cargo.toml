@@ -1,0 +1,11 @@
+[package]
+name = "moonlight-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+moonlight-core = { path = "../core" }
+moonlight-input-engine = { path = "../input-engine" }
+serde.workspace = true
+thiserror.workspace = true

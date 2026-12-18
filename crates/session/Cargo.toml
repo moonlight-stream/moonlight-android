@@ -1,0 +1,12 @@
+[package]
+name = "moonlight-session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+moonlight-controller-profile = { path = "../controller-profile" }
+moonlight-core = { path = "../core" }
+moonlight-input-engine = { path = "../input-engine" }
+moonlight-virtual-controller = { path = "../virtual-controller" }
+thiserror.workspace = true

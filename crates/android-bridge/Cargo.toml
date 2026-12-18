@@ -1,0 +1,17 @@
+[package]
+name = "moonlight-android-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+moonlight-controller-profile = { path = "../controller-profile" }
+moonlight-core = { path = "../core" }
+moonlight-input-engine = { path = "../input-engine" }
+moonlight-protocol = { path = "../protocol" }
+moonlight-virtual-controller = { path = "../virtual-controller" }
+serde.workspace = true
+serde_json.workspace = true

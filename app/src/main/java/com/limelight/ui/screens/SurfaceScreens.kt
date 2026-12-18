@@ -115,12 +115,11 @@ fun ControllerOnlyScreen(
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .fillMaxWidth()
                 .safeDrawingPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(top = 6.dp)
                 .clip(MaterialTheme.shapes.large)
                 .lunarGlassSurface(active = true)
-                .padding(horizontal = 14.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -131,7 +130,6 @@ fun ControllerOnlyScreen(
                 color = palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
             )
             FilterChip(selected = false, onClick = onExit, label = { Text("End") })
         }

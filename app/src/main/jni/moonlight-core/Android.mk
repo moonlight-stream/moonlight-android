@@ -1,7 +1,40 @@
 # Android.mk for moonlight-core and binding
 MY_LOCAL_PATH := $(call my-dir)
 
-include $(call all-subdir-makefiles)
+PREBUILT_LIBS_DIR := $(MY_LOCAL_PATH)/../../../../../libs
+
+ifeq ($(wildcard $(PREBUILT_LIBS_DIR)/opus),)
+$(error Missing prebuilt dependencies in $(PREBUILT_LIBS_DIR). Run './gradlew :app:setupDeps' to download them.)
+endif
+
+ifeq ($(wildcard $(PREBUILT_LIBS_DIR)/openssl),)
+$(error Missing prebuilt dependencies in $(PREBUILT_LIBS_DIR). Run './gradlew :app:setupDeps' to download them.)
+endif
+
+ifeq ($(wildcard $(PREBUILT_LIBS_DIR)/libexpat),)
+$(error Missing prebuilt dependencies in $(PREBUILT_LIBS_DIR). Run './gradlew :app:setupDeps' to download them.)
+endif
+
+LOCAL_PATH := $(PREBUILT_LIBS_DIR)/opus
+include $(CLEAR_VARS)
+LOCAL_MODULE := libopus
+LOCAL_SRC_FILES := $(TARGET_ARCH_ABI)/libopus.a
+LOCAL_EXPORT_C_INCLUDES := $(LOCAL_PATH)/include
+include $(PREBUILT_STATIC_LIBRARY)
+
+LOCAL_PATH := $(PREBUILT_LIBS_DIR)/openssl
+include $(CLEAR_VARS)
+LOCAL_MODULE := libcrypto
+LOCAL_SRC_FILES := $(TARGET_ARCH_ABI)/libcrypto.a
+LOCAL_EXPORT_C_INCLUDES := $(LOCAL_PATH)/include
+include $(PREBUILT_STATIC_LIBRARY)
+
+LOCAL_PATH := $(PREBUILT_LIBS_DIR)/libexpat
+include $(CLEAR_VARS)
+LOCAL_MODULE := libexpat
+LOCAL_SRC_FILES := $(TARGET_ARCH_ABI)/libexpat.a
+LOCAL_EXPORT_C_INCLUDES := $(LOCAL_PATH)/include
+include $(PREBUILT_STATIC_LIBRARY)
 
 LOCAL_PATH := $(MY_LOCAL_PATH)
 
@@ -17,6 +50,7 @@ LOCAL_SRC_FILES := moonlight-common-c/src/AudioStream.c \
                    moonlight-common-c/src/InputStream.c \
                    moonlight-common-c/src/LinkedBlockingQueue.c \
                    moonlight-common-c/src/Misc.c \
+                   moonlight-common-c/src/Pairing.c \
                    moonlight-common-c/src/Platform.c \
                    moonlight-common-c/src/PlatformCrypto.c \
                    moonlight-common-c/src/PlatformSockets.c \
@@ -27,6 +61,7 @@ LOCAL_SRC_FILES := moonlight-common-c/src/AudioStream.c \
                    moonlight-common-c/src/SdpGenerator.c \
                    moonlight-common-c/src/SimpleStun.c \
                    moonlight-common-c/src/VideoDepacketizer.c \
+                   moonlight-common-c/src/VideoFormats.c \
                    moonlight-common-c/src/VideoStream.c \
                    moonlight-common-c/nanors/deps/obl/oblas_common.c \
                    moonlight-common-c/nanors/deps/obl/oblas_lite.c \
@@ -58,7 +93,7 @@ endif
 
 LOCAL_LDLIBS := -llog
 
-LOCAL_STATIC_LIBRARIES := libopus libcrypto cpufeatures
+LOCAL_STATIC_LIBRARIES := libopus libcrypto libexpat cpufeatures
 LOCAL_LDFLAGS += -Wl,--exclude-libs,ALL
 
 LOCAL_BRANCH_PROTECTION := standard

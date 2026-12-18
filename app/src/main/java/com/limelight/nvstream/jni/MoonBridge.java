@@ -126,6 +126,58 @@ public class MoonBridge {
 
     public static final byte LI_BATTERY_PERCENTAGE_UNKNOWN = (byte)0xFF;
 
+    public static final int LI_PS_OK                   = 0;
+    public static final int LI_PS_SEND_REQ             = 1;
+    public static final int LI_PS_FAILED              = -1;
+    public static final int LI_PS_INCORRECT_PIN       = -2;
+    public static final int LI_PS_CRYPTO_ERROR        = -3;
+    public static final int LI_PS_INVALID_RESP        = -4;
+    public static final int LI_PS_MISSING_RESP        = -5;
+    public static final int LI_PS_ALREADY_IN_PROGRESS = -6;
+    public static final int LI_PS_SERVER_ERROR        = -7;
+
+    public static class PairingHttpRequest {
+        public final String path;
+        public final String query;
+        public final boolean useHttps;
+        public final String unverifiedCertPem;
+        public final long timeoutMs;
+        public final String contentType;
+        public final byte[] postBody;
+
+        public PairingHttpRequest(String path, String query, boolean useHttps,
+                                  String unverifiedCertPem, long timeoutMs,
+                                  String contentType, byte[] postBody) {
+            this.path = path;
+            this.query = query;
+            this.useHttps = useHttps;
+            this.unverifiedCertPem = unverifiedCertPem;
+            this.timeoutMs = timeoutMs;
+            this.contentType = contentType;
+            this.postBody = postBody;
+        }
+    }
+
+    public static class PairingStepResult {
+        public final int status;
+        public final PairingHttpRequest nextRequest;
+
+        public PairingStepResult(int status, PairingHttpRequest nextRequest) {
+            this.status = status;
+            this.nextRequest = nextRequest;
+        }
+    }
+
+    public static class ClientKeyPair {
+        public final String clientCertPem;
+        public final String clientKeyPem;
+
+        public ClientKeyPair(String clientCertPem, String clientKeyPem) {
+            this.clientCertPem = clientCertPem;
+            this.clientKeyPem = clientKeyPem;
+        }
+    }
+
     private static AudioRenderer audioRenderer;
     private static VideoDecoderRenderer videoRenderer;
     private static NvConnectionListener connectionListener;
@@ -417,6 +469,18 @@ public class MoonBridge {
     public static native boolean guessControllerHasPaddles(int vendorId, int productId);
 
     public static native boolean guessControllerHasShareButton(int vendorId, int productId);
+
+    public static native long allocatePairingContext(String pin, String clientCertPem, String clientKeyPem,
+                                                     String uniqueId, String clientDeviceName, String appVersion);
+
+    public static native void freePairingContext(long ctx);
+
+    public static native PairingStepResult nextPairingStep(long ctx, byte[] prevBody);
+
+    public static native String generatePairingPin();
+
+    public static native ClientKeyPair generateClientKeyPair(String algorithm, String parameter,
+                                                              String commonName, int validityDays);
 
     public static native void init();
 }

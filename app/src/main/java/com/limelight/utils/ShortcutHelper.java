@@ -15,9 +15,12 @@ import com.limelight.nvstream.http.NvApp;
 import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class ShortcutHelper {
 
+    private static final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ShortcutManager sm;
     private final Activity context;
     private final TvChannelHelper tvChannelHelper;
@@ -79,62 +82,77 @@ public class ShortcutHelper {
         return false;
     }
 
-    public void reportComputerShortcutUsed(ComputerDetails computer) {
+    public void reportComputerShortcutUsed(final ComputerDetails computer) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
-            if (getInfoForId(computer.uuid) != null) {
-                sm.reportShortcutUsed(computer.uuid);
-            }
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    if (getInfoForId(computer.uuid) != null) {
+                        sm.reportShortcutUsed(computer.uuid);
+                    }
+                }
+            });
         }
     }
 
-    public void reportGameLaunched(ComputerDetails computer, NvApp app) {
-        tvChannelHelper.createTvChannel(computer);
-        tvChannelHelper.addGameToChannel(computer, app);
+    public void reportGameLaunched(final ComputerDetails computer, final NvApp app) {
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                tvChannelHelper.createTvChannel(computer);
+                tvChannelHelper.addGameToChannel(computer, app);
+            }
+        });
     }
 
-    public void createAppViewShortcut(ComputerDetails computer, boolean forceAdd, boolean newlyPaired) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
-            ShortcutInfo sinfo = new ShortcutInfo.Builder(context, computer.uuid)
-                    .setIntent(ServerHelper.createPcShortcutIntent(context, computer))
-                    .setShortLabel(computer.name)
-                    .setLongLabel(computer.name)
-                    .setIcon(Icon.createWithResource(context, R.mipmap.ic_pc_scut))
-                    .build();
+    public void createAppViewShortcut(final ComputerDetails computer, final boolean forceAdd, final boolean newlyPaired) {
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                    ShortcutInfo sinfo = new ShortcutInfo.Builder(context, computer.uuid)
+                            .setIntent(ServerHelper.createPcShortcutIntent(context, computer))
+                            .setShortLabel(computer.name)
+                            .setLongLabel(computer.name)
+                            .setIcon(Icon.createWithResource(context, R.mipmap.ic_pc_scut))
+                            .build();
 
-            ShortcutInfo existingSinfo = getInfoForId(computer.uuid);
-            if (existingSinfo != null) {
-                // Update in place
-                sm.updateShortcuts(Collections.singletonList(sinfo));
-                sm.enableShortcuts(Collections.singletonList(computer.uuid));
-            }
+                    ShortcutInfo existingSinfo = getInfoForId(computer.uuid);
+                    if (existingSinfo != null) {
+                        // Update in place
+                        sm.updateShortcuts(Collections.singletonList(sinfo));
+                        sm.enableShortcuts(Collections.singletonList(computer.uuid));
+                    }
 
-            // Reap shortcuts to make space for this if it's new
-            // NOTE: This CAN'T be an else on the above if, because it's
-            // possible that we have an existing shortcut but it's not a dynamic one.
-            if (!isExistingDynamicShortcut(computer.uuid)) {
-                // To avoid a random carousel of shortcuts popping in and out based on polling status,
-                // we only add shortcuts if it's not at the limit or the user made a conscious action
-                // to interact with this PC.
+                    // Reap shortcuts to make space for this if it's new
+                    // NOTE: This CAN'T be an else on the above if, because it's
+                    // possible that we have an existing shortcut but it's not a dynamic one.
+                    if (!isExistingDynamicShortcut(computer.uuid)) {
+                        // To avoid a random carousel of shortcuts popping in and out based on polling status,
+                        // we only add shortcuts if it's not at the limit or the user made a conscious action
+                        // to interact with this PC.
 
-                if (forceAdd) {
-                    // This should free an entry for us to add one below
-                    reapShortcutsForDynamicAdd();
+                        if (forceAdd) {
+                            // This should free an entry for us to add one below
+                            reapShortcutsForDynamicAdd();
+                        }
+
+                        // We still need to check the maximum shortcut count even after reaping,
+                        // because there's a possibility that it could be zero.
+                        if (sm.getDynamicShortcuts().size() < sm.getMaxShortcutCountPerActivity()) {
+                            // Add a shortcut if there is room
+                            sm.addDynamicShortcuts(Collections.singletonList(sinfo));
+                        }
+                    }
                 }
 
-                // We still need to check the maximum shortcut count even after reaping,
-                // because there's a possibility that it could be zero.
-                if (sm.getDynamicShortcuts().size() < sm.getMaxShortcutCountPerActivity()) {
-                    // Add a shortcut if there is room
-                    sm.addDynamicShortcuts(Collections.singletonList(sinfo));
+                if (newlyPaired) {
+                    // Avoid hammering the channel API for each computer poll because it will throttle us
+                    tvChannelHelper.createTvChannel(computer);
+                    tvChannelHelper.requestChannelOnHomeScreen(computer);
                 }
             }
-        }
-
-        if (newlyPaired) {
-            // Avoid hammering the channel API for each computer poll because it will throttle us
-            tvChannelHelper.createTvChannel(computer);
-            tvChannelHelper.requestChannelOnHomeScreen(computer);
-        }
+        });
     }
 
     public void createAppViewShortcutForOnlineHost(ComputerDetails details) {
@@ -146,64 +164,87 @@ public class ShortcutHelper {
     }
 
     @TargetApi(Build.VERSION_CODES.O)
-    public boolean createPinnedGameShortcut(ComputerDetails computer, NvApp app, Bitmap iconBits) {
-        if (sm.isRequestPinShortcutSupported()) {
-            Icon appIcon;
+    public void createPinnedGameShortcut(final ComputerDetails computer, final NvApp app, final Bitmap iconBits, final Runnable onFailure) {
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                boolean pinned = false;
+                if (sm.isRequestPinShortcutSupported()) {
+                    Icon appIcon;
 
-            if (iconBits != null) {
-                appIcon = Icon.createWithAdaptiveBitmap(iconBits);
-            } else {
-                appIcon = Icon.createWithResource(context, R.mipmap.ic_pc_scut);
-            }
+                    if (iconBits != null) {
+                        appIcon = Icon.createWithAdaptiveBitmap(iconBits);
+                    } else {
+                        appIcon = Icon.createWithResource(context, R.mipmap.ic_pc_scut);
+                    }
 
-            ShortcutInfo sInfo = new ShortcutInfo.Builder(context, getShortcutIdForGame(computer, app))
-                .setIntent(ServerHelper.createAppShortcutIntent(context, computer, app))
-                .setShortLabel(app.getAppName() + " (" + computer.name + ")")
-                .setIcon(appIcon)
-                .build();
+                    ShortcutInfo sInfo = new ShortcutInfo.Builder(context, getShortcutIdForGame(computer, app))
+                        .setIntent(ServerHelper.createAppShortcutIntent(context, computer, app))
+                        .setShortLabel(app.getAppName() + " (" + computer.name + ")")
+                        .setIcon(appIcon)
+                        .build();
 
-            return sm.requestPinShortcut(sInfo, null);
-        } else {
-            return false;
-        }
-    }
+                    pinned = sm.requestPinShortcut(sInfo, null);
+                }
 
-    public void disableComputerShortcut(ComputerDetails computer, CharSequence reason) {
-        tvChannelHelper.deleteChannel(computer);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
-            // Delete the computer shortcut itself
-            if (getInfoForId(computer.uuid) != null) {
-                sm.disableShortcuts(Collections.singletonList(computer.uuid), reason);
-            }
-
-            // Delete all associated app shortcuts too
-            List<ShortcutInfo> shortcuts = getAllShortcuts();
-            LinkedList<String> appShortcutIds = new LinkedList<>();
-            for (ShortcutInfo info : shortcuts) {
-                if (info.getId().startsWith(computer.uuid)) {
-                    appShortcutIds.add(info.getId());
+                if (!pinned && onFailure != null) {
+                    context.runOnUiThread(onFailure);
                 }
             }
-            sm.disableShortcuts(appShortcutIds, reason);
-        }
+        });
     }
 
-    public void disableAppShortcut(ComputerDetails computer, NvApp app, CharSequence reason) {
-        tvChannelHelper.deleteProgram(computer, app);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
-            String id = getShortcutIdForGame(computer, app);
-            if (getInfoForId(id) != null) {
-                sm.disableShortcuts(Collections.singletonList(id), reason);
+    public void disableComputerShortcut(final ComputerDetails computer, final CharSequence reason) {
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                tvChannelHelper.deleteChannel(computer);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                    // Delete the computer shortcut itself
+                    if (getInfoForId(computer.uuid) != null) {
+                        sm.disableShortcuts(Collections.singletonList(computer.uuid), reason);
+                    }
+
+                    // Delete all associated app shortcuts too
+                    List<ShortcutInfo> shortcuts = getAllShortcuts();
+                    LinkedList<String> appShortcutIds = new LinkedList<>();
+                    for (ShortcutInfo info : shortcuts) {
+                        if (info.getId().startsWith(computer.uuid)) {
+                            appShortcutIds.add(info.getId());
+                        }
+                    }
+                    sm.disableShortcuts(appShortcutIds, reason);
+                }
             }
-        }
+        });
     }
 
-    public void enableAppShortcut(ComputerDetails computer, NvApp app) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
-            String id = getShortcutIdForGame(computer, app);
-            if (getInfoForId(id) != null) {
-                sm.enableShortcuts(Collections.singletonList(id));
+    public void disableAppShortcut(final ComputerDetails computer, final NvApp app, final CharSequence reason) {
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                tvChannelHelper.deleteProgram(computer, app);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                    String id = getShortcutIdForGame(computer, app);
+                    if (getInfoForId(id) != null) {
+                        sm.disableShortcuts(Collections.singletonList(id), reason);
+                    }
+                }
             }
+        });
+    }
+
+    public void enableAppShortcut(final ComputerDetails computer, final NvApp app) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    String id = getShortcutIdForGame(computer, app);
+                    if (getInfoForId(id) != null) {
+                        sm.enableShortcuts(Collections.singletonList(id));
+                    }
+                }
+            });
         }
     }
 }

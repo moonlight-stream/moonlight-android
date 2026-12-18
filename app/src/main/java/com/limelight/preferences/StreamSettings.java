@@ -46,7 +46,7 @@ public class StreamSettings extends Activity {
 
     void reloadSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Display.Mode mode = getWindowManager().getDefaultDisplay().getMode();
+            Display.Mode mode = UiHelper.getDisplay(this).getMode();
             previousDisplayPixelCount = mode.getPhysicalWidth() * mode.getPhysicalHeight();
         }
         getFragmentManager().beginTransaction().replace(
@@ -90,7 +90,7 @@ public class StreamSettings extends Activity {
         super.onConfigurationChanged(newConfig);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Display.Mode mode = getWindowManager().getDefaultDisplay().getMode();
+            Display.Mode mode = UiHelper.getDisplay(this).getMode();
 
             // If the display's physical pixel count has changed, we consider that it's a new display
             // and we should reload our settings (which include display-dependent values).
@@ -351,7 +351,7 @@ public class StreamSettings extends Activity {
                 category_gamepad_settings.removePreference(findPreference("seekbar_vibrate_fallback_strength"));
             }
 
-            Display display = getActivity().getWindowManager().getDefaultDisplay();
+            Display display = UiHelper.getDisplay(getActivity());
             float maxSupportedFps = display.getRefreshRate();
 
             // Hide non-supported resolution/FPS combinations

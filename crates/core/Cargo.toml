@@ -1,0 +1,9 @@
+[package]
+name = "moonlight-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bitflags.workspace = true
+serde.workspace = true

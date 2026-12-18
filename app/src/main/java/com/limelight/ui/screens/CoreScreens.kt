@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Gamepad
@@ -73,7 +74,9 @@ fun HomeScreen(
     recentApps: List<HostAppSummary>,
     selectedMode: OperatingMode,
     onSelectMode: (OperatingMode) -> Unit,
+    onAddHost: () -> Unit,
     onOpenHost: (PairedHostSummary) -> Unit,
+    onLaunchApp: (HostAppSummary) -> Unit,
     onLaunchMode: (OperatingMode) -> Unit,
     onOpenStudio: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -99,6 +102,9 @@ fun HomeScreen(
                     Text("Precision streaming & programmable virtual input", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                 }
                 Row {
+                    IconButton(onClick = onAddHost) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add PC", tint = palette.silverHighlight)
+                    }
                     IconButton(onClick = onOpenStudio) {
                         Icon(Icons.Rounded.Tune, contentDescription = "Controller Studio", tint = palette.silverHighlight)
                     }
@@ -141,52 +147,76 @@ fun HomeScreen(
         }
 
         item {
-            Text("Paired Computers", style = MaterialTheme.typography.titleMedium, color = palette.textSecondary)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Paired & Discovered PCs", style = MaterialTheme.typography.titleMedium, color = palette.textSecondary)
+                FilterChip(selected = false, onClick = onAddHost, label = { Text("+ Add IP") })
+            }
             Spacer(Modifier.height(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                hosts.forEach { host ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .lunarGlassSurface(active = host.online)
-                            .clickable { onOpenHost(host) }
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.Computer, contentDescription = null, tint = palette.silverHighlight, modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(host.name, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                            Text("${host.address} · ${host.activeModeLabel}", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
-                        }
-                        Box(
+            if (hosts.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .lunarGlassSurface()
+                        .clickable { onAddHost() }
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("Searching LAN for Sunshine / Apollo...", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                    Text("Ensure Sunshine is running on the same Wi-Fi, or tap here to add your PC IP manually.", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    hosts.forEach { host ->
+                        Row(
                             modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(if (host.online) palette.statusConnected else palette.statusOffline),
-                        )
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .lunarGlassSurface(active = host.online)
+                                .clickable { onOpenHost(host) }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.Computer, contentDescription = null, tint = palette.silverHighlight, modifier = Modifier.size(28.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(host.name, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                                Text("${host.address} · ${host.activeModeLabel}", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(if (host.online) palette.statusConnected else palette.statusOffline),
+                            )
+                        }
                     }
                 }
             }
         }
 
-        item {
-            Text("Recent Applications", style = MaterialTheme.typography.titleMedium, color = palette.textSecondary)
-            Spacer(Modifier.height(10.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(recentApps) { app ->
-                    Column(
-                        modifier = Modifier
-                            .width(160.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .lunarGlassSurface()
-                            .clickable { onLaunchMode(selectedMode) }
-                            .padding(14.dp),
-                    ) {
-                        Text(app.title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                        Spacer(Modifier.height(4.dp))
-                        Text(app.category, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+        if (recentApps.isNotEmpty()) {
+            item {
+                Text("Host Applications", style = MaterialTheme.typography.titleMedium, color = palette.textSecondary)
+                Spacer(Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(recentApps) { app ->
+                        Column(
+                            modifier = Modifier
+                                .width(160.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .lunarGlassSurface()
+                                .clickable { onLaunchApp(app) }
+                                .padding(14.dp),
+                        ) {
+                            Text(app.title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                            Spacer(Modifier.height(4.dp))
+                            Text(app.category, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                        }
                     }
                 }
             }

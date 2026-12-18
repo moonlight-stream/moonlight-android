@@ -1,6 +1,7 @@
 package com.limelight.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -8,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.limelight.rust.BuiltinProfiles
 import com.limelight.rust.ControllerMaterialPreset
@@ -29,15 +31,29 @@ import com.limelight.ui.theme.MoonlightLunarTheme
 fun MoonlightRootApp(
     hosts: List<PairedHostSummary>,
     apps: List<HostAppSummary>,
+    activeHostName: String,
+    onAddHostManually: () -> Unit,
+    onSelectHost: (PairedHostSummary, onReadyForLibrary: () -> Unit) -> Unit,
+    onLaunchApp: (HostAppSummary) -> Unit,
+    onLaunchQuickStream: () -> Unit,
+    onLandscapeModeChanged: (Boolean) -> Unit,
 ) {
     val navController = rememberNavController()
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route ?: "home"
+
+    LaunchedEffect(currentRoute) {
+        val landscape = currentRoute in setOf("controller_only", "streaming", "remote_desktop", "studio")
+        onLandscapeModeChanged(landscape)
+    }
+
     var appearance by remember { mutableStateOf(LunarAppearance.Dark) }
     var accessibility by remember { mutableStateOf(LunarAccessibilityConfig()) }
     var selectedMode by remember { mutableStateOf(OperatingMode.GameStreaming) }
     var activeProfile by remember { mutableStateOf(BuiltinProfiles.xboxStandard()) }
     var materialPreset by remember { mutableStateOf(ControllerMaterialPreset.FrostedGlass) }
     var controllerOpacity by remember { mutableFloatStateOf(0.85f) }
-    val primaryHostName = hosts.firstOrNull()?.name ?: "Desktop Host"
+    val displayHostName = hosts.firstOrNull()?.name ?: activeHostName
 
     MoonlightLunarTheme(appearance = appearance, accessibility = accessibility) {
         NavHost(navController = navController, startDestination = "home") {
@@ -47,10 +63,16 @@ fun MoonlightRootApp(
                     recentApps = apps,
                     selectedMode = selectedMode,
                     onSelectMode = { selectedMode = it },
-                    onOpenHost = { navController.navigate("library") },
+                    onAddHost = onAddHostManually,
+                    onOpenHost = { host ->
+                        onSelectHost(host) {
+                            navController.navigate("library")
+                        }
+                    },
+                    onLaunchApp = onLaunchApp,
                     onLaunchMode = { mode ->
                         when (mode) {
-                            OperatingMode.GameStreaming -> navController.navigate("streaming")
+                            OperatingMode.GameStreaming -> onLaunchQuickStream()
                             OperatingMode.RemoteDesktop -> navController.navigate("remote_desktop")
                             OperatingMode.ControllerOnly -> navController.navigate("controller_only")
                         }
@@ -61,15 +83,15 @@ fun MoonlightRootApp(
             }
             composable("library") {
                 HostLibraryScreen(
-                    hostName = primaryHostName,
+                    hostName = activeHostName,
                     apps = apps,
-                    onLaunchApp = { navController.navigate("streaming") },
+                    onLaunchApp = onLaunchApp,
                     onBack = { navController.popBackStack() },
                 )
             }
             composable("streaming") {
                 StreamingScreen(
-                    hostName = primaryHostName,
+                    hostName = displayHostName,
                     profile = activeProfile,
                     material = materialPreset,
                     opacity = controllerOpacity,
@@ -80,7 +102,7 @@ fun MoonlightRootApp(
             }
             composable("controller_only") {
                 ControllerOnlyScreen(
-                    hostName = primaryHostName,
+                    hostName = displayHostName,
                     profile = activeProfile,
                     material = materialPreset,
                     opacity = controllerOpacity,
@@ -90,7 +112,7 @@ fun MoonlightRootApp(
             }
             composable("remote_desktop") {
                 RemoteDesktopScreen(
-                    hostName = primaryHostName,
+                    hostName = displayHostName,
                     onRelativeMove = { _, _ -> },
                     onMouseButton = { _, _ -> },
                     onScroll = {},

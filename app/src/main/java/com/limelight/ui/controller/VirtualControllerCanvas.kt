@@ -60,6 +60,7 @@ fun VirtualControllerCanvas(
     opacity: Float,
     modifier: Modifier = Modifier,
     selectedComponentId: String? = null,
+    interactive: Boolean = true,
     onTouchEvent: (ControllerTouchEvent) -> Unit = {},
 ) {
     val palette = LocalLunarPalette.current
@@ -81,75 +82,81 @@ fun VirtualControllerCanvas(
 
     val effectiveAlpha = if (a11y.reducedTransparency) opacity.coerceAtLeast(0.88f) else opacity.coerceIn(0.15f, 1.0f)
 
+    val touchModifier = if (!interactive) {
+        Modifier
+    } else {
+        Modifier.pointerInput(profile, a11y.leftHandedLayout) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val h = size.height.toFloat().coerceAtLeast(1f)
+
+                    for (change in event.changes) {
+                        val normX = (change.position.x / w).coerceIn(0f, 1f)
+                        val normY = (change.position.y / h).coerceIn(0f, 1f)
+                        val pid = change.id.value.toInt()
+
+                        if (change.pressed && !change.previousPressed) {
+                            val hit = hitTestComponent(profile.components, normX, normY, w, h, a11y.leftHandedLayout)
+                            if (hit != null) {
+                                activePointers[change.id] = hit.id
+                                pointerLastPos[change.id] = Offset(normX, normY)
+                                if (hit.isToggle) {
+                                    toggledSet[hit.id] = !(toggledSet[hit.id] ?: false)
+                                }
+                                if (hit.kind == ComponentKind.AnalogJoystick || hit.kind == ComponentKind.KeyboardJoystick) {
+                                    stickOffsets[hit.id] = computeStickVisualOffset(hit, normX, normY, w, h, a11y.leftHandedLayout)
+                                }
+                                if (hit.hapticFeedback && a11y.hapticStrength > 0.05f) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                latestOnTouch(ControllerTouchEvent.Down(pid, hit.id, normX, normY))
+                                change.consume()
+                            }
+                        } else if (change.pressed && change.previousPressed) {
+                            val compId = activePointers[change.id]
+                            if (compId != null) {
+                                val prev = pointerLastPos[change.id] ?: Offset(normX, normY)
+                                pointerLastPos[change.id] = Offset(normX, normY)
+                                val comp = profile.components.find { it.id == compId }
+                                if (comp != null && (comp.kind == ComponentKind.AnalogJoystick || comp.kind == ComponentKind.KeyboardJoystick)) {
+                                    stickOffsets[comp.id] = computeStickVisualOffset(comp, normX, normY, w, h, a11y.leftHandedLayout)
+                                }
+                                latestOnTouch(
+                                    ControllerTouchEvent.Move(
+                                        pointerId = pid,
+                                        componentId = compId,
+                                        normX = normX,
+                                        normY = normY,
+                                        deltaX = (normX - prev.x) * w,
+                                        deltaY = (normY - prev.y) * h,
+                                    )
+                                )
+                                change.consume()
+                            }
+                        } else if (!change.pressed && change.previousPressed) {
+                            val compId = activePointers.remove(change.id)
+                            pointerLastPos.remove(change.id)
+                            if (compId != null) {
+                                stickOffsets.remove(compId)
+                                latestOnTouch(ControllerTouchEvent.Up(pid, compId, normX, normY))
+                                change.consume()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Canvas(
         modifier = modifier
             .fillMaxSize()
             .semantics {
                 contentDescription = "Virtual controller ${profile.name} with ${profile.components.size} controls"
             }
-            .pointerInput(profile, a11y.leftHandedLayout) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        val h = size.height.toFloat().coerceAtLeast(1f)
-
-                        for (change in event.changes) {
-                            val normX = (change.position.x / w).coerceIn(0f, 1f)
-                            val normY = (change.position.y / h).coerceIn(0f, 1f)
-                            val pid = change.id.value.toInt()
-
-                            if (change.pressed && !change.previousPressed) {
-                                val hit = hitTestComponent(profile.components, normX, normY, w, h, a11y.leftHandedLayout)
-                                if (hit != null) {
-                                    activePointers[change.id] = hit.id
-                                    pointerLastPos[change.id] = Offset(normX, normY)
-                                    if (hit.isToggle) {
-                                        toggledSet[hit.id] = !(toggledSet[hit.id] ?: false)
-                                    }
-                                    if (hit.kind == ComponentKind.AnalogJoystick || hit.kind == ComponentKind.KeyboardJoystick) {
-                                        stickOffsets[hit.id] = computeStickVisualOffset(hit, normX, normY, w, h, a11y.leftHandedLayout)
-                                    }
-                                    if (hit.hapticFeedback && a11y.hapticStrength > 0.05f) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    latestOnTouch(ControllerTouchEvent.Down(pid, hit.id, normX, normY))
-                                    change.consume()
-                                }
-                            } else if (change.pressed && change.previousPressed) {
-                                val compId = activePointers[change.id]
-                                if (compId != null) {
-                                    val prev = pointerLastPos[change.id] ?: Offset(normX, normY)
-                                    pointerLastPos[change.id] = Offset(normX, normY)
-                                    val comp = profile.components.find { it.id == compId }
-                                    if (comp != null && (comp.kind == ComponentKind.AnalogJoystick || comp.kind == ComponentKind.KeyboardJoystick)) {
-                                        stickOffsets[comp.id] = computeStickVisualOffset(comp, normX, normY, w, h, a11y.leftHandedLayout)
-                                    }
-                                    latestOnTouch(
-                                        ControllerTouchEvent.Move(
-                                            pointerId = pid,
-                                            componentId = compId,
-                                            normX = normX,
-                                            normY = normY,
-                                            deltaX = (normX - prev.x) * w,
-                                            deltaY = (normY - prev.y) * h,
-                                        )
-                                    )
-                                    change.consume()
-                                }
-                            } else if (!change.pressed && change.previousPressed) {
-                                val compId = activePointers.remove(change.id)
-                                pointerLastPos.remove(change.id)
-                                if (compId != null) {
-                                    stickOffsets.remove(compId)
-                                    latestOnTouch(ControllerTouchEvent.Up(pid, compId, normX, normY))
-                                    change.consume()
-                                }
-                            }
-                        }
-                    }
-                }
-            },
+            .then(touchModifier),
     ) {
         val activeIds = activePointers.values.toSet()
         for (comp in profile.components) {
@@ -200,7 +207,7 @@ private fun componentPixelSize(
     }
 }
 
-private fun hitTestComponent(
+internal fun hitTestComponent(
     components: List<VirtualComponentSpec>,
     normX: Float,
     normY: Float,

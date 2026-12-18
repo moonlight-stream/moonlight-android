@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,43 +102,59 @@ fun ControllerStudioScreen(
                         }
                     }
 
+                    val latestProfile by rememberUpdatedState(profile)
                     VirtualControllerCanvas(
                         profile = profile,
                         materialPreset = material,
                         opacity = opacity,
                         selectedComponentId = if (livePreview) null else selectedId,
-                        modifier = if (livePreview) Modifier else Modifier.pointerInput(profile, gridSnap) {
-                            detectDragGestures(
-                                onDragStart = { offset ->
-                                    val nx = (offset.x / size.width).coerceIn(0f, 1f)
-                                    val ny = (offset.y / size.height).coerceIn(0f, 1f)
-                                    val hit = profile.components.lastOrNull { c ->
-                                        abs(nx - c.x) <= c.width * 0.5f && abs(ny - c.y) <= c.height * 0.5f
+                        interactive = livePreview,
+                        modifier = if (livePreview) Modifier else Modifier.pointerInput(livePreview, gridSnap) {
+                            var draggingId: String? = null
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val h = size.height.toFloat().coerceAtLeast(1f)
+                                    val change = event.changes.firstOrNull() ?: continue
+                                    val nx = (change.position.x / w).coerceIn(0f, 1f)
+                                    val ny = (change.position.y / h).coerceIn(0f, 1f)
+
+                                    if (change.pressed && !change.previousPressed) {
+                                        val hit = com.limelight.ui.controller.hitTestComponent(latestProfile.components, nx, ny, w, h, false)
+                                        draggingId = hit?.id
+                                        selectedId = hit?.id
+                                        if (hit != null) {
+                                            undoStack.add(latestProfile)
+                                            redoStack.clear()
+                                            change.consume()
+                                        }
+                                    } else if (change.pressed && change.previousPressed) {
+                                        val id = draggingId
+                                        if (id != null) {
+                                            val dx = (change.position.x - change.previousPosition.x) / w
+                                            val dy = (change.position.y - change.previousPosition.y) / h
+                                            profile = latestProfile.copy(
+                                                components = latestProfile.components.map { c ->
+                                                    if (c.id == id) {
+                                                        val rawX = (c.x + dx).coerceIn(0.04f, 0.96f)
+                                                        val rawY = (c.y + dy).coerceIn(0.06f, 0.94f)
+                                                        val sx = if (gridSnap) round(rawX / 0.02f) * 0.02f else rawX
+                                                        val sy = if (gridSnap) round(rawY / 0.02f) * 0.02f else rawY
+                                                        c.copy(x = sx, y = sy)
+                                                    } else c
+                                                },
+                                            )
+                                            change.consume()
+                                        }
+                                    } else if (!change.pressed && change.previousPressed) {
+                                        if (draggingId != null) {
+                                            draggingId = null
+                                            change.consume()
+                                        }
                                     }
-                                    if (hit != null) {
-                                        selectedId = hit.id
-                                        undoStack.add(profile)
-                                        redoStack.clear()
-                                    }
-                                },
-                                onDrag = { change, dragAmount ->
-                                    val id = selectedId ?: return@detectDragGestures
-                                    change.consume()
-                                    val dx = dragAmount.x / size.width
-                                    val dy = dragAmount.y / size.height
-                                    profile = profile.copy(
-                                        components = profile.components.map { c ->
-                                            if (c.id == id) {
-                                                val rawX = (c.x + dx).coerceIn(c.width * 0.5f, 1f - c.width * 0.5f)
-                                                val rawY = (c.y + dy).coerceIn(c.height * 0.5f, 1f - c.height * 0.5f)
-                                                val sx = if (gridSnap) round(rawX / 0.02f) * 0.02f else rawX
-                                                val sy = if (gridSnap) round(rawY / 0.02f) * 0.02f else rawY
-                                                c.copy(x = sx, y = sy)
-                                            } else c
-                                        },
-                                    )
-                                },
-                            )
+                                }
+                            }
                         },
                     )
 

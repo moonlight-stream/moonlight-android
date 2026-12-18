@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -165,40 +166,57 @@ fun LiveStreamControllerOverlay(
 
         Box(modifier = Modifier.fillMaxSize()) {
             // 1. Virtual Controller Canvas (when OFF, touches pass straight through to stream)
+            val latestProfile by rememberUpdatedState(profile)
             if (controllerEnabled) {
                 VirtualControllerCanvas(
                     profile = profile,
                     materialPreset = material,
                     opacity = opacity,
                     selectedComponentId = if (editMode) selectedEditId else null,
-                    modifier = if (!editMode) Modifier else Modifier.pointerInput(profile, leftHanded) {
-                        detectDragGestures(
-                            onDragStart = { offset ->
-                                val nx = (offset.x / size.width).coerceIn(0f, 1f)
-                                val ny = (offset.y / size.height).coerceIn(0f, 1f)
-                                val hit = profile.components.lastOrNull { c ->
-                                    val cx = if (leftHanded) 1f - c.x else c.x
-                                    abs(nx - cx) <= c.width * 0.6f && abs(ny - c.y) <= c.height * 0.6f
+                    interactive = !editMode,
+                    modifier = if (!editMode) Modifier else Modifier.pointerInput(editMode, leftHanded) {
+                        var draggingId: String? = null
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                val h = size.height.toFloat().coerceAtLeast(1f)
+                                val change = event.changes.firstOrNull() ?: continue
+                                val nx = (change.position.x / w).coerceIn(0f, 1f)
+                                val ny = (change.position.y / h).coerceIn(0f, 1f)
+
+                                if (change.pressed && !change.previousPressed) {
+                                    val hit = hitTestComponent(latestProfile.components, nx, ny, w, h, leftHanded)
+                                    draggingId = hit?.id
+                                    selectedEditId = hit?.id
+                                    if (hit != null) change.consume()
+                                } else if (change.pressed && change.previousPressed) {
+                                    val id = draggingId
+                                    if (id != null) {
+                                        val dx = (change.position.x - change.previousPosition.x) / w
+                                        val dy = (change.position.y - change.previousPosition.y) / h
+                                        val adjDx = if (leftHanded) -dx else dx
+                                        profile = latestProfile.copy(
+                                            components = latestProfile.components.map { c ->
+                                                if (c.id == id) {
+                                                    c.copy(
+                                                        x = (c.x + adjDx).coerceIn(0.04f, 0.96f),
+                                                        y = (c.y + dy).coerceIn(0.06f, 0.94f),
+                                                    )
+                                                } else c
+                                            },
+                                        )
+                                        change.consume()
+                                    }
+                                } else if (!change.pressed && change.previousPressed) {
+                                    if (draggingId != null) {
+                                        saveCustomProfile(context, latestProfile)
+                                        draggingId = null
+                                        change.consume()
+                                    }
                                 }
-                                selectedEditId = hit?.id
-                            },
-                            onDrag = { change, dragAmount ->
-                                val id = selectedEditId ?: return@detectDragGestures
-                                change.consume()
-                                val dx = (if (leftHanded) -dragAmount.x else dragAmount.x) / size.width
-                                val dy = dragAmount.y / size.height
-                                profile = profile.copy(
-                                    components = profile.components.map { c ->
-                                        if (c.id == id) {
-                                            c.copy(
-                                                x = (c.x + dx).coerceIn(0.04f, 0.96f),
-                                                y = (c.y + dy).coerceIn(0.06f, 0.94f),
-                                            )
-                                        } else c
-                                    },
-                                )
-                            },
-                        )
+                            }
+                        }
                     },
                     onTouchEvent = { ev ->
                         if (!editMode) {

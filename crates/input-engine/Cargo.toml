@@ -1,0 +1,9 @@
+[package]
+name = "moonlight-input-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+moonlight-core = { path = "../core" }
+serde.workspace = true

@@ -518,10 +518,16 @@ public class Game extends ComponentActivity implements SurfaceHolder.Callback,
             virtualController.show();
         }
 
-        // Mount Moonlight Rust Compose + Custom Canvas overlay (Xbox, Nintendo, Custom, Keyboard, Settings)
+        // Mount Moonlight Rust Compose + Custom Canvas overlay (synced across Stream, Controller-Only, and Remote Desktop)
+        String operatingMode = getIntent().getStringExtra(LiveStreamOverlayHost.EXTRA_OPERATING_MODE);
+        if (LiveStreamOverlayHost.MODE_CONTROLLER_ONLY.equals(operatingMode)) {
+            streamView.setAlpha(0f);
+            ((FrameLayout) streamView.getParent()).setBackgroundColor(0xFF0C0E13);
+        }
         liveInputDispatcher = LiveStreamOverlayHost.attach(
                 this,
                 (FrameLayout) streamView.getParent(),
+                operatingMode,
                 () -> conn,
                 this::toggleKeyboard,
                 this::finish

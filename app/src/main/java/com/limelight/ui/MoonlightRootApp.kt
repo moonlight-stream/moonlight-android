@@ -35,7 +35,7 @@ fun MoonlightRootApp(
     onAddHostManually: () -> Unit,
     onSelectHost: (PairedHostSummary, onReadyForLibrary: () -> Unit) -> Unit,
     onLaunchApp: (HostAppSummary) -> Unit,
-    onLaunchQuickStream: () -> Unit,
+    onLaunchModeSession: (OperatingMode) -> Unit,
     onLandscapeModeChanged: (Boolean) -> Unit,
 ) {
     val navController = rememberNavController()
@@ -71,11 +71,7 @@ fun MoonlightRootApp(
                     },
                     onLaunchApp = onLaunchApp,
                     onLaunchMode = { mode ->
-                        when (mode) {
-                            OperatingMode.GameStreaming -> onLaunchQuickStream()
-                            OperatingMode.RemoteDesktop -> navController.navigate("remote_desktop")
-                            OperatingMode.ControllerOnly -> navController.navigate("controller_only")
-                        }
+                        onLaunchModeSession(mode)
                     },
                     onOpenStudio = { navController.navigate("studio") },
                     onOpenSettings = { navController.navigate("settings") },

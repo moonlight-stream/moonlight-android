@@ -26,6 +26,8 @@ import com.limelight.nvstream.http.NvHTTP
 import com.limelight.nvstream.http.PairingManager
 import com.limelight.nvstream.http.PairingManager.PairState
 import com.limelight.preferences.AddComputerManually
+import com.limelight.rust.OperatingMode
+import com.limelight.ui.controller.LiveStreamOverlayHost
 import com.limelight.ui.screens.HostAppSummary
 import com.limelight.ui.screens.PairedHostSummary
 import com.limelight.utils.Dialog
@@ -85,10 +87,10 @@ class MoonlightComposeActivity : ComponentActivity() {
                     }
                 },
                 onLaunchApp = { appSummary ->
-                    launchAppOnSelectedHost(appSummary)
+                    launchAppOnSelectedHost(appSummary, LiveStreamOverlayHost.MODE_GAME_STREAMING)
                 },
-                onLaunchQuickStream = {
-                    launchFirstPairedHostDesktop()
+                onLaunchModeSession = { mode ->
+                    launchModeOnPairedHost(mode)
                 },
                 onLandscapeModeChanged = { landscape ->
                     applyOrientationAndFullscreen(landscape)
@@ -280,15 +282,17 @@ class MoonlightComposeActivity : ComponentActivity() {
         }.start()
     }
 
-    private fun launchAppOnSelectedHost(appSummary: HostAppSummary) {
+    private fun launchAppOnSelectedHost(appSummary: HostAppSummary, operatingMode: String) {
         val binder = managerBinder ?: return
         val uuid = selectedComputerUuid ?: return
         val computer = discoveredComputers[uuid] ?: return
         val nvApp = hostNvApps[appSummary.id] ?: return
-        ServerHelper.doStart(this, nvApp, computer, binder)
+        val intent = ServerHelper.createStartIntent(this, nvApp, computer, binder)
+        intent.putExtra(LiveStreamOverlayHost.EXTRA_OPERATING_MODE, operatingMode)
+        startActivity(intent)
     }
 
-    private fun launchFirstPairedHostDesktop() {
+    private fun launchModeOnPairedHost(mode: OperatingMode) {
         val onlinePaired = discoveredComputers.values.firstOrNull {
             it.state == ComputerDetails.State.ONLINE && it.pairState == PairState.PAIRED
         }
@@ -296,11 +300,16 @@ class MoonlightComposeActivity : ComponentActivity() {
             Toast.makeText(this, "Pair an online Sunshine host first (tap + or tap a discovered PC)", Toast.LENGTH_LONG).show()
             return
         }
+        val modeExtra = when (mode) {
+            OperatingMode.GameStreaming -> LiveStreamOverlayHost.MODE_GAME_STREAMING
+            OperatingMode.RemoteDesktop -> LiveStreamOverlayHost.MODE_REMOTE_DESKTOP
+            OperatingMode.ControllerOnly -> LiveStreamOverlayHost.MODE_CONTROLLER_ONLY
+        }
         loadAppsForHost(onlinePaired) {
             val desktop = hostApps.firstOrNull { it.title.contains("Desktop", ignoreCase = true) }
                 ?: hostApps.firstOrNull()
             if (desktop != null) {
-                launchAppOnSelectedHost(desktop)
+                launchAppOnSelectedHost(desktop, modeExtra)
             } else {
                 Toast.makeText(this, "No apps returned by ${onlinePaired.name}", Toast.LENGTH_SHORT).show()
             }

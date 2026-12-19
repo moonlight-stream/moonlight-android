@@ -133,6 +133,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private InputCaptureProvider inputCaptureProvider;
     private int modifierFlags = 0;
+    private int remappedSelectKeyCode = KeyEvent.KEYCODE_UNKNOWN;
     private boolean grabbedInput = true;
     private boolean cursorVisible = false;
     private boolean waitingForAllModifiersUp = false;
@@ -1344,6 +1345,34 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         return (byte) modifierFlags;
     }
 
+    // Remote OK/select buttons (IR or HDMI-CEC) send DPAD_CENTER, which has no keyboard
+    // mapping. Remap it to Space (or Enter per the user's preference) when it didn't come
+    // from a gamepad. The decision made on key down is reused on key up so the host never
+    // sees a key down without the matching key up if the device classification changes.
+    private int getRemappedKeyCode(KeyEvent event) {
+        int keyCode = event.getKeyCode();
+        if (keyCode != KeyEvent.KEYCODE_DPAD_CENTER) {
+            return keyCode;
+        }
+
+        if (event.getAction() == KeyEvent.ACTION_UP && remappedSelectKeyCode != KeyEvent.KEYCODE_UNKNOWN) {
+            int remapped = remappedSelectKeyCode;
+            remappedSelectKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+            return remapped;
+        }
+
+        if ((event.getSource() & InputDevice.SOURCE_HDMI) == InputDevice.SOURCE_HDMI ||
+                !ControllerHandler.isGameControllerDevice(event.getDevice())) {
+            int remapped = prefConfig.remoteOkEnter ?
+                    KeyEvent.KEYCODE_ENTER : KeyEvent.KEYCODE_SPACE;
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                remappedSelectKeyCode = remapped;
+            }
+            return remapped;
+        }
+        return keyCode;
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         return handleKeyDown(event) || super.onKeyDown(keyCode, event);
@@ -1380,7 +1409,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         boolean handled = false;
 
-        if (ControllerHandler.isGameControllerDevice(event.getDevice())) {
+        int keyCode = getRemappedKeyCode(event);
+        if (keyCode == event.getKeyCode() && ControllerHandler.isGameControllerDevice(event.getDevice())) {
             // Always try the controller handler first, unless it's an alphanumeric keyboard device.
             // Otherwise, controller handler will eat keyboard d-pad events.
             if (controllerHandler != null) {
@@ -1391,7 +1421,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Try the keyboard handler if it wasn't handled as a game controller
         if (!handled) {
             // Let this method take duplicate key down events
-            if (handleSpecialKeys(event.getKeyCode(), true)) {
+            if (handleSpecialKeys(keyCode, true)) {
                 return true;
             }
 
@@ -1402,7 +1432,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
             // We'll send it as a raw key event if we have a key mapping, otherwise we'll send it
             // as UTF-8 text (if it's a printable character).
-            short translated = keyboardTranslator.translate(event.getKeyCode(), event.getDeviceId());
+            short translated = keyboardTranslator.translate(keyCode, event.getDeviceId());
             if (translated == 0) {
                 // Make sure it has a valid Unicode representation and it's not a dead character
                 // (which we don't support). If those are true, we can send it as UTF-8 text.
@@ -1424,7 +1454,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
 
             conn.sendKeyboardInput(translated, KeyboardPacket.KEY_DOWN, getModifierState(event),
-                    keyboardTranslator.hasNormalizedMapping(event.getKeyCode(), event.getDeviceId()) ? 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+                    keyboardTranslator.hasNormalizedMapping(keyCode, event.getDeviceId()) ? 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
         }
 
         return true;
@@ -1464,7 +1494,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
 
         boolean handled = false;
-        if (ControllerHandler.isGameControllerDevice(event.getDevice())) {
+        int keyCode = getRemappedKeyCode(event);
+        if (keyCode == event.getKeyCode() && ControllerHandler.isGameControllerDevice(event.getDevice())) {
             // Always try the controller handler first, unless it's an alphanumeric keyboard device.
             // Otherwise, controller handler will eat keyboard d-pad events.
             if (controllerHandler != null) {
@@ -1474,7 +1505,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Try the keyboard handler if it wasn't handled as a game controller
         if (!handled) {
-            if (handleSpecialKeys(event.getKeyCode(), false)) {
+            if (handleSpecialKeys(keyCode, false)) {
                 return true;
             }
 
@@ -1483,7 +1514,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 return false;
             }
 
-            short translated = keyboardTranslator.translate(event.getKeyCode(), event.getDeviceId());
+            short translated = keyboardTranslator.translate(keyCode, event.getDeviceId());
             if (translated == 0) {
                 // If we sent this event as UTF-8 on key down, also report that it was handled
                 // when we get the key up event for it.
@@ -1492,7 +1523,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
 
             conn.sendKeyboardInput(translated, KeyboardPacket.KEY_UP, getModifierState(event),
-                    keyboardTranslator.hasNormalizedMapping(event.getKeyCode(), event.getDeviceId()) ? 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
+                    keyboardTranslator.hasNormalizedMapping(keyCode, event.getDeviceId()) ? 0 : MoonBridge.SS_KBE_FLAG_NON_NORMALIZED);
         }
 
         return true;

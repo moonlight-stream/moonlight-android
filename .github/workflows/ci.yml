@@ -2,6 +2,11 @@ name: CI
 
 on:
   push:
+    branches:
+      - '**'
+      - '!renovate/**'
+    tags:
+      - '**'
   pull_request:
     branches:
       - master

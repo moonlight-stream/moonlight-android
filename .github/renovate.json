@@ -1,0 +1,67 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "git-submodules": {
+    "enabled": true
+  },
+  "customDatasources": {
+    "android-ndk-lts": {
+      "defaultRegistryUrlTemplate": "https://raw.githubusercontent.com/wiki/android/ndk/Home.md",
+      "format": "plain",
+      "transformTemplates": [
+        "($md := $type($) = \"string\" ? $ : $join(releases.version, \"\\n\"); {\"releases\": [$split($md, /\\r?\\n### /)[$contains($, /^NDK r\\d+[a-z]?\\s+\\([^\\)]*\\bLTS\\b[^\\)]*\\)/i)].($cl := ($match($, /\\[\\[Changelog\\|([^\\]]+)\\]\\]/, 1).groups)[0]; $merge([{\"version\": ($match($, /ndkVersion\\s+\"(\\d+\\.\\d+\\.\\d+)\"/, 1).groups)[0]}, $cl ? {\"changelogUrl\": \"https://github.com/android/ndk/wiki/\" & $cl} : {}]))[$exists(version)]], \"sourceUrl\": \"https://github.com/android/ndk\", \"homepage\": \"https://developer.android.com/ndk\"})"
+      ]
+    },
+    "android-compile-sdk": {
+      "description": "Stable integer Android SDK Platform API levels from Google's Android SDK repository manifest",
+      "defaultRegistryUrlTemplate": "https://dl.google.com/android/repository/repository2-3.xml",
+      "format": "plain",
+      "transformTemplates": [
+        "{\"releases\": [$distinct($split($join(releases.version, \"\\n\"), \"<remotePackage\")[$contains($, '<uses-license ref=\"android-sdk-license\"/>') and $contains($, '<channelRef ref=\"channel-0\"/>') and ($contains($, '<codename></codename>') or $contains($, '<codename/>')) and $contains($, '<base-extension>true</base-extension>')].$match($, /^\\s+path=\"platforms;android-(\\d+)\"/).groups[0]).{\"version\": $}]}"
+      ]
+    }
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update prebuilt native dependencies release tag",
+      "managerFilePatterns": [
+        "/^app/build\\.gradle$/"
+      ],
+      "matchStrings": [
+        "def DEPS_TAG\\s*=\\s*\"(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "moonlight-stream/moonlight-mobile-deps",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "Update Android NDK LTS version",
+      "managerFilePatterns": [
+        "/^app/build\\.gradle$/"
+      ],
+      "matchStrings": [
+        "ndkVersion(?:\\s*=\\s*|\\s+)[\"'](?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']"
+      ],
+      "depNameTemplate": "android-ndk",
+      "datasourceTemplate": "custom.android-ndk-lts",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "Update Android compileSdk version",
+      "managerFilePatterns": [
+        "/^app/build\\.gradle$/"
+      ],
+      "matchStrings": [
+        "compileSdk(?:\\s*=\\s*|\\s+)(?<currentValue>\\d+)"
+      ],
+      "depNameTemplate": "android-compile-sdk",
+      "datasourceTemplate": "custom.android-compile-sdk",
+      "versioningTemplate": "regex:^(?<major>\\d+)$"
+    }
+  ]
+}

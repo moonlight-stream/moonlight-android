@@ -1,0 +1,391 @@
+package com.limelight;
+
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+
+import androidx.activity.ComponentActivity;
+import androidx.xr.runtime.AnchorPersistenceMode;
+import androidx.xr.runtime.Config;
+import androidx.xr.runtime.DepthEstimationMode;
+import androidx.xr.runtime.DeviceTrackingMode;
+import androidx.xr.runtime.FaceTrackingMode;
+import androidx.xr.runtime.GeospatialMode;
+import androidx.xr.runtime.HandTrackingMode;
+import androidx.xr.runtime.PlaneTrackingMode;
+import androidx.xr.runtime.Session;
+import androidx.xr.runtime.SessionCreateResult;
+import androidx.xr.runtime.SessionCreateSuccess;
+import androidx.xr.runtime.math.IntSize2d;
+import androidx.xr.runtime.math.Pose;
+import androidx.xr.runtime.math.Quaternion;
+import androidx.xr.runtime.math.Vector3;
+import androidx.xr.scenecore.ActivityPanelEntity;
+import androidx.xr.scenecore.Scene;
+import androidx.xr.scenecore.SessionExt;
+import androidx.xr.scenecore.SpatialEnvironment;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * AndroidXRFullSpaceActivity — Android XR full-space host (launched for
+ * displayMode=fullspace). Creates a SceneCore Session, keeps the real room as
+ * the space (no skybox/environment geometry, passthrough at full opacity by
+ * setting SpatialEnvironmentPreference(null, null) and
+ * preferredPassthroughOpacity = 1f), suppresses the system main panel, creates
+ * an ActivityPanelEntity and starts the Moonlight Game Activity inside that
+ * panel. The XR system composites the real-world passthrough around/behind the
+ * panel; the Activity never captures camera frames. Panel aspect is taken from
+ * --ei panelWidth / --ei panelHeight (default 1920x1080); all other intent
+ * extras are forwarded to Game unchanged.
+ *
+ * Optional sensor/display extras:
+ *   --ez hands true            hand joints; needs android.permission.HAND_TRACKING
+ *   --ez headPose true         6DoF head pose (default true)
+ *   --ez depth true + --es sensorHost <host>  depth telemetry over UDP
+ *   --ei depthMaxWidth 320     320 = native per-eye map, 160 = halved
+ *   --ei depthFps 10           send rate per eye (maps are pumped every 33 ms)
+ *   --ez depthCamera true      run camera2 DEPTH16 alongside XR depth (telemetry);
+ *                              by default it only starts when XR depth is not live
+ *
+ * Depth permissions: the XR depth maps need SCENE_UNDERSTANDING_FINE granted
+ * before session configure; the camera2 fallback needs CAMERA. Both are
+ * declared in the manifest and requested here when missing, but on the device
+ * the reliable path is pre-granting them (adb shell pm grant <pkg> <permission>)
+ * before first launch. Denied permissions never drop the stream: the missing
+ * feature is logged and skipped.
+ */
+public class AndroidXRFullSpaceActivity extends ComponentActivity {
+    private static final int REQUEST_PERMISSIONS = 4202;
+    private static final String PERM_HAND_TRACKING = "android.permission.HAND_TRACKING";
+    private static final String PERM_SCENE_UNDERSTANDING_FINE =
+            "android.permission.SCENE_UNDERSTANDING_FINE";
+    private static final String PERM_CAMERA = "android.permission.CAMERA";
+    private static final long CAMERA_DEPTH_FALLBACK_MS = 3000L;
+    private static final int MAX_CAMERA_CHECK_TRIES = 30;
+
+    private Session xrSession;
+    private ActivityPanelEntity panel;
+    private Handler mainHandler;
+    private AndroidXRCameraDepth cameraDepth;
+    private boolean setupStarted;
+    private boolean wantHands;
+    private boolean wantHeadPose;
+    private boolean wantDepth;
+    private boolean wantCameraDepthAlways;
+    private boolean cameraWanted;
+    private int depthMaxWidth;
+    private int depthFps;
+    private int cameraCheckTries;
+
+    private final Runnable cameraDepthCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || isDestroyed() || cameraDepth == null) return;
+            if (!AndroidXRSensors.isRunning()) {
+                if (cameraCheckTries++ < MAX_CAMERA_CHECK_TRIES) {
+                    mainHandler.postDelayed(this, 1000);
+                } else {
+                    LimeLog.warning("ANDROIDXR_FULLSPACE camera2 depth: sensor channel not running; fallback not started");
+                }
+                return;
+            }
+            if (!cameraWanted) {
+                if (AndroidXRXrSensors.isDepthLive()) return;
+                cameraWanted = true;
+                LimeLog.warning("ANDROIDXR_FULLSPACE XR depth not live after " + CAMERA_DEPTH_FALLBACK_MS
+                        + " ms; starting camera2 DEPTH16 fallback");
+            }
+            cameraDepth.startIfIdle();
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        mainHandler = new Handler(Looper.getMainLooper());
+        wantHands = getIntent().getBooleanExtra("hands", false);
+        wantHeadPose = getIntent().getBooleanExtra("headPose", true);
+        wantDepth = getIntent().getBooleanExtra("depth", false);
+        wantCameraDepthAlways = getIntent().getBooleanExtra("depthCamera", false);
+        depthMaxWidth = Math.max(1, getIntent().getIntExtra("depthMaxWidth", 320));
+        depthFps = Math.max(1, Math.min(60, getIntent().getIntExtra("depthFps", 10)));
+        final boolean cameraGranted = granted(PERM_CAMERA);
+        LimeLog.info("ANDROIDXR_FULLSPACE activity start hands=" + wantHands + " headPose=" + wantHeadPose
+                + " depth=" + wantDepth + " depthCamera=" + (wantCameraDepthAlways ? "always" : "fallback")
+                + " depthMaxWidth=" + depthMaxWidth + " depthFps=" + depthFps
+                + " perms[fine=" + granted(PERM_SCENE_UNDERSTANDING_FINE)
+                + " camera=" + cameraGranted + " hand=" + granted(PERM_HAND_TRACKING) + "]");
+
+        // Ask for the feature permissions before configuring the session. On a
+        // pre-granted debug install this list is empty and the session starts
+        // immediately; otherwise the session is configured after the result.
+        ArrayList<String> ask = new ArrayList<>();
+        if (wantHands && !granted(PERM_HAND_TRACKING)) ask.add(PERM_HAND_TRACKING);
+        if (wantDepth) {
+            if (!granted(PERM_SCENE_UNDERSTANDING_FINE)) ask.add(PERM_SCENE_UNDERSTANDING_FINE);
+            if (!cameraGranted) ask.add(PERM_CAMERA);
+        }
+        if (!ask.isEmpty()) {
+            LimeLog.info("ANDROIDXR_FULLSPACE requesting permissions " + ask);
+            requestPermissions(ask.toArray(new String[0]), REQUEST_PERMISSIONS);
+            return;
+        }
+        startXr();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_PERMISSIONS) return;
+        for (int i = 0; i < permissions.length; i++) {
+            int result = i < grantResults.length ? grantResults[i] : PackageManager.PERMISSION_DENIED;
+            boolean ok = result == PackageManager.PERMISSION_GRANTED;
+            LimeLog.info("ANDROIDXR_FULLSPACE permission " + permissions[i] + "="
+                    + (ok ? "granted" : "denied")
+                    + (ok ? "" : " (pre-grant with: pm grant " + getPackageName() + " " + permissions[i] + ")"));
+        }
+        startXr();
+    }
+
+    private void startXr() {
+        if (setupStarted) return;
+        setupStarted = true;
+        try {
+            SessionCreateResult res = Session.create(this);
+            if (!(res instanceof SessionCreateSuccess)) {
+                LimeLog.severe("ANDROIDXR_FULLSPACE session create failed: " + res);
+                finish();
+                return;
+            }
+            xrSession = ((SessionCreateSuccess) res).getSession();
+
+            final boolean effectiveHands = wantHands && granted(PERM_HAND_TRACKING);
+            if (wantHands && !effectiveHands) {
+                LimeLog.warning("ANDROIDXR_FULLSPACE hands requested but HAND_TRACKING not granted; hands disabled");
+            }
+            final boolean fineGranted = granted(PERM_SCENE_UNDERSTANDING_FINE);
+            if (wantDepth && !fineGranted) {
+                LimeLog.warning("ANDROIDXR_FULLSPACE depth requested but SCENE_UNDERSTANDING_FINE not granted; XR depth disabled");
+            }
+            final boolean xrDepthAllowed = wantDepth && fineGranted;
+
+            // Config ladder: hands+depth, hands+raw, hands only, then no hands
+            // with depth, etc. Each rung is judged by read-back, not just by
+            // absence of a throw. SMOOTH_AND_RAW is refused by the SDK and is
+            // never tried; smoothing is preferred, raw is the fallback (raw's
+            // all-zero first frame is held back by the pump as warm-up).
+            List<HandTrackingMode> handModes = new ArrayList<>();
+            if (effectiveHands) {
+                handModes.add(HandTrackingMode.BOTH);
+                handModes.add(HandTrackingMode.DISABLED);
+            } else {
+                handModes.add(HandTrackingMode.DISABLED);
+            }
+            List<DepthEstimationMode> depthModes = new ArrayList<>();
+            if (xrDepthAllowed) {
+                depthModes.add(DepthEstimationMode.SMOOTH_ONLY);
+                depthModes.add(DepthEstimationMode.RAW_ONLY);
+                depthModes.add(DepthEstimationMode.DISABLED);
+            } else {
+                depthModes.add(DepthEstimationMode.DISABLED);
+            }
+            boolean configured = false;
+            boolean handsConfigured = false;
+            DepthEstimationMode depthMode = DepthEstimationMode.DISABLED;
+            search:
+            for (HandTrackingMode hm : handModes) {
+                for (DepthEstimationMode dm : depthModes) {
+                    if (applyAndVerify(hm, dm)) {
+                        configured = true;
+                        handsConfigured = hm == HandTrackingMode.BOTH;
+                        depthMode = dm;
+                        break search;
+                    }
+                }
+            }
+            if (!configured) {
+                LimeLog.severe("ANDROIDXR_FULLSPACE no config rung applied; continuing with session defaults");
+            }
+            final boolean useDepth = depthMode != DepthEstimationMode.DISABLED;
+            LimeLog.info("ANDROIDXR_FULLSPACE xrSensors headPose=" + wantHeadPose + " hands=" + handsConfigured
+                    + " depth=" + useDepth + " depthMode=" + depthMode + " (requested=" + wantDepth
+                    + ", fineGranted=" + fineGranted + ", configured=" + configured + ")"
+                    + " depthMaxWidth=" + depthMaxWidth + " depthFps=" + depthFps);
+
+            try {
+                Scene scene = SessionExt.getScene(xrSession);
+                if (scene != null) {
+                    // Keep the wearer's real room: no skybox and no environment
+                    // geometry (a null PREFERENCE, not a null property), and
+                    // passthrough at full opacity.
+                    try {
+                        SpatialEnvironment env = scene.getSpatialEnvironment();
+                        env.setPreferredSpatialEnvironment(
+                                new SpatialEnvironment.SpatialEnvironmentPreference(null, null));
+                        env.setPreferredPassthroughOpacity(1f);
+                        LimeLog.info("ANDROIDXR_FULLSPACE room passthrough preferred="
+                                + env.getPreferredPassthroughOpacity() + " current=" + env.getCurrentPassthroughOpacity()
+                                + " noEnvironmentPreference=true");
+                    } catch (Throwable t) {
+                        LimeLog.warning("ANDROIDXR_FULLSPACE room policy refused: " + t);
+                    }
+                    try {
+                        scene.getMainPanelEntity().setAlpha(0f);
+                    } catch (Throwable t) {
+                        LimeLog.warning("ANDROIDXR_FULLSPACE main panel: " + t);
+                    }
+                }
+            } catch (Throwable t) {
+                LimeLog.warning("ANDROIDXR_FULLSPACE scene: " + t);
+            }
+
+            int width = getIntent().getIntExtra("panelWidth", 1920);
+            int height = getIntent().getIntExtra("panelHeight", 1080);
+            final float panelDistanceM = getIntent().getFloatExtra("panelDistance", -1.6f);
+            final float panelY = getIntent().getFloatExtra("panelY", -0.15f);
+            final Pose pose = new Pose(new Vector3(0f, panelY, panelDistanceM), new Quaternion(0f, 0f, 0f, 1f));
+            panel = ActivityPanelEntity.create(xrSession, new IntSize2d(width, height), "androidxr-game", pose);
+            Intent game = new Intent(this, Game.class);
+            Bundle extras = getIntent().getExtras();
+            if (extras != null) {
+                game.putExtras(extras);
+            }
+            panel.startActivity(game);
+            LimeLog.info("ANDROIDXR_FULLSPACE panel " + width + "x" + height + " at y=" + panelY + " z=" + panelDistanceM
+                    + " size=" + panel.getSize().getWidth() + "x" + panel.getSize().getHeight() + " launching Game");
+
+            String sensorHost = getIntent().getStringExtra("sensorHost");
+            boolean sensorRequested = sensorHost != null && !sensorHost.isEmpty();
+            if (sensorRequested) {
+                AndroidXRSensors.start(this, sensorHost, getIntent().getIntExtra("sensorPort", AndroidXRSensors.DEFAULT_PORT));
+            }
+            if (wantHeadPose || handsConfigured || useDepth) {
+                AndroidXRXrSensors.start(xrSession, wantHeadPose, handsConfigured, useDepth,
+                        depthMaxWidth, depthFps, this);
+            }
+            if (wantDepth) {
+                if (granted(PERM_CAMERA) && sensorRequested) {
+                    cameraDepth = new AndroidXRCameraDepth(this, depthMaxWidth);
+                    cameraWanted = wantCameraDepthAlways || !useDepth;
+                    cameraCheckTries = 0;
+                    mainHandler.postDelayed(cameraDepthCheck, cameraWanted ? 1500L : CAMERA_DEPTH_FALLBACK_MS);
+                    LimeLog.info("ANDROIDXR_FULLSPACE camera2 depth: armed mode="
+                            + (wantCameraDepthAlways ? "telemetry" : "fallback") + " xrDepth=" + useDepth);
+                } else if (!granted(PERM_CAMERA)) {
+                    LimeLog.warning("ANDROIDXR_FULLSPACE camera2 depth: CAMERA not granted; fallback unavailable");
+                } else {
+                    LimeLog.warning("ANDROIDXR_FULLSPACE camera2 depth: no sensorHost; fallback not started");
+                }
+            }
+        } catch (Throwable t) {
+            LimeLog.severe("ANDROIDXR_FULLSPACE error: " + t);
+            t.printStackTrace();
+            finish();
+        }
+    }
+
+    /**
+     * Applies one config rung and verifies it through the session's read-back
+     * config. A rejected rung never changes the session; a partially applied
+     * one is reported as a mismatch and the ladder moves on.
+     */
+    private boolean applyAndVerify(HandTrackingMode handMode, DepthEstimationMode depthMode) {
+        try {
+            xrSession.configure(new Config(PlaneTrackingMode.DISABLED, handMode, DeviceTrackingMode.LAST_KNOWN,
+                    depthMode, AnchorPersistenceMode.DISABLED, FaceTrackingMode.DISABLED, GeospatialMode.DISABLED));
+        } catch (Throwable t) {
+            LimeLog.warning("ANDROIDXR_FULLSPACE config hands=" + handMode + " depth=" + depthMode + " rejected: " + t);
+            return false;
+        }
+        try {
+            Config c = xrSession.getConfig();
+            boolean ok = c != null && c.getHandTracking() == handMode && c.getDepthEstimation() == depthMode
+                    && c.getDeviceTracking() == DeviceTrackingMode.LAST_KNOWN;
+            if (!ok) {
+                LimeLog.warning("ANDROIDXR_FULLSPACE config read-back mismatch for hands=" + handMode
+                        + " depth=" + depthMode + ": " + (c == null ? "null"
+                        : ("hands=" + c.getHandTracking() + " depth=" + c.getDepthEstimation()
+                        + " tracking=" + c.getDeviceTracking())));
+            }
+            return ok;
+        } catch (Throwable t) {
+            LimeLog.warning("ANDROIDXR_FULLSPACE config read-back failed: " + t);
+            return true;
+        }
+    }
+
+    private boolean granted(String permission) {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        boolean handled = super.dispatchKeyEvent(event);
+        AndroidXRSensors.sendKeyInput(event);
+        return handled;
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        boolean handled = super.dispatchGenericMotionEvent(event);
+        sendXRInputMotion(event);
+        return handled;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        boolean handled = super.dispatchTouchEvent(event);
+        sendXRInputMotion(event);
+        return handled;
+    }
+
+    private void sendXRInputMotion(MotionEvent event) {
+        if (!AndroidXRSensors.isRunning()) return;
+        View decor = getWindow() != null ? getWindow().getDecorView() : null;
+        int width = decor != null ? decor.getWidth() : 0;
+        int height = decor != null ? decor.getHeight() : 0;
+        AndroidXRSensors.sendMotionInput(event, width, height);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (cameraDepth == null) return;
+        if (!cameraWanted && AndroidXRXrSensors.isDepthLive()) return;
+        cameraCheckTries = 0;
+        if (AndroidXRSensors.isRunning()) {
+            if (cameraWanted) {
+                LimeLog.info("ANDROIDXR_FULLSPACE camera2 depth: onResume start");
+                cameraDepth.startIfIdle();
+            } else {
+                // Give XR depth another window to deliver before falling back.
+                mainHandler.postDelayed(cameraDepthCheck, CAMERA_DEPTH_FALLBACK_MS);
+            }
+        } else {
+            mainHandler.postDelayed(cameraDepthCheck, 1000);
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (mainHandler != null) mainHandler.removeCallbacks(cameraDepthCheck);
+        if (cameraDepth != null) cameraDepth.stop();
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (mainHandler != null) mainHandler.removeCallbacks(cameraDepthCheck);
+        if (cameraDepth != null) cameraDepth.stop();
+        AndroidXRXrSensors.stop();
+        AndroidXRSensors.stop();
+        super.onDestroy();
+    }
+}

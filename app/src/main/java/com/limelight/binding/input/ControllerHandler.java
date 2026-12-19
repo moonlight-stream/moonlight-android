@@ -34,6 +34,7 @@ import android.view.MotionEvent;
 import android.view.Surface;
 import android.widget.Toast;
 
+import com.limelight.HeadLookController;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.utils.UiHelper;
@@ -94,6 +95,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             Map.entry(KeyEvent.KEYCODE_BUTTON_SELECT, ControllerPacket.BACK_FLAG),
             Map.entry(KeyEvent.KEYCODE_BACK, ControllerPacket.BACK_FLAG),
             Map.entry(KeyEvent.KEYCODE_BUTTON_MODE, ControllerPacket.SPECIAL_BUTTON_FLAG),
+            // DualSense PS button remapped to F10 in Android keylayout on Android XR (PS is also system Home there).
+            Map.entry(KeyEvent.KEYCODE_F10, ControllerPacket.SPECIAL_BUTTON_FLAG),
 
             // This is the Xbox Series X Share button
             Map.entry(KeyEvent.KEYCODE_MEDIA_RECORD, ControllerPacket.MISC_FLAG),
@@ -1258,6 +1261,15 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             leftStickY |= maxByMagnitude(leftStickY, defaultContext.leftStickY);
             rightStickX |= maxByMagnitude(rightStickX, defaultContext.rightStickX);
             rightStickY |= maxByMagnitude(rightStickY, defaultContext.rightStickY);
+            // Head-look override: the XR head pose drives the camera (VIVR-style
+            // head look) when enabled — replaces the physical right stick.
+            if (HeadLookController.enabled) {
+                short[] hl = new short[2];
+                if (HeadLookController.computeStick(hl)) {
+                    rightStickX = hl[0];
+                    rightStickY = hl[1];
+                }
+            }
         }
 
         if (originalContext.mouseEmulationActive) {
@@ -2360,6 +2372,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         switch (keyCode) {
         case KeyEvent.KEYCODE_BUTTON_MODE:
+        case KeyEvent.KEYCODE_F10:
             context.inputMap &= ~ControllerPacket.SPECIAL_BUTTON_FLAG;
             break;
         case KeyEvent.KEYCODE_BUTTON_START:
@@ -2577,6 +2590,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         switch (keyCode) {
         case KeyEvent.KEYCODE_BUTTON_MODE:
+        case KeyEvent.KEYCODE_F10:
             context.hasMode = true;
             context.inputMap |= ControllerPacket.SPECIAL_BUTTON_FLAG;
             break;

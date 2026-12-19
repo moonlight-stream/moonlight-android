@@ -37,6 +37,8 @@ import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.SpinnerDialog;
 import com.limelight.utils.UiHelper;
 
+import androidx.activity.ComponentActivity;
+
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
@@ -89,7 +91,7 @@ import java.security.cert.X509Certificate;
 import java.util.Locale;
 
 
-public class Game extends Activity implements SurfaceHolder.Callback,
+public class Game extends ComponentActivity implements SurfaceHolder.Callback,
         OnGenericMotionListener, OnTouchListener, NvConnectionListener, EvdevListener,
         OnSystemUiVisibilityChangeListener, GameGestures, StreamView.InputCallbacks,
         PerfOverlayListener, UsbDriverService.UsbDriverStateListener, View.OnKeyListener {
@@ -138,6 +140,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private boolean waitingForAllModifiersUp = false;
     private int specialKeyCode = KeyEvent.KEYCODE_UNKNOWN;
     private StreamView streamView;
+    private boolean androidXRCapture = false;
     private long lastAbsTouchUpTime = 0;
     private long lastAbsTouchDownTime = 0;
     private float lastAbsTouchUpX, lastAbsTouchUpY;
@@ -238,6 +241,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Listen for non-touch events on the game surface
         streamView = findViewById(R.id.surfaceView);
+        if (getIntent().getBooleanExtra("androidxrFillCrop", false)) {
+            streamView.setFillMode(true);
+        }
         streamView.setOnGenericMotionListener(this);
         streamView.setOnKeyListener(this);
         streamView.setInputCallbacks(this);
@@ -308,6 +314,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             e.printStackTrace();
         }
 
+        androidXRCapture = Game.this.getIntent().getBooleanExtra("androidXRCapture", false);
         appName = Game.this.getIntent().getStringExtra(EXTRA_APP_NAME);
         pcName = Game.this.getIntent().getStringExtra(EXTRA_PC_NAME);
 
@@ -532,8 +539,49 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             return;
         }
 
-        // The connection will be started when the surface gets created
-        streamView.getHolder().addCallback(this);
+        // The connection will be started when the surface gets created.
+        // In XR surface mode the decoder writes to a SceneCore SurfaceEntity
+        // surface instead of StreamView, so wait for startWithExternalSurface().
+        if (!getIntent().getBooleanExtra("androidxrExternalSurface", false)) {
+            streamView.getHolder().addCallback(this);
+        } else {
+            LimeLog.info("ANDROIDXR_SURFACE waiting for external SceneCore surface");
+        }
+    }
+
+    /**
+     * Start the stream decoding into an external Surface (a SceneCore
+     * SurfaceEntity) rather than StreamView. Used by XrGameActivity so the
+     * video is rendered by the XR compositor as a spatial surface with no
+     * Android panel chrome.
+     */
+    public void startWithExternalSurface(final Surface surface) {
+        if (attemptedConnection) return;
+        if (surface == null || !surface.isValid()) {
+            LimeLog.severe("ANDROIDXR_SURFACE invalid external surface");
+            return;
+        }
+        attemptedConnection = true;
+        LimeLog.info("ANDROIDXR_SURFACE starting stream on SceneCore surface");
+        UiHelper.notifyStreamConnecting(Game.this);
+        SurfaceHolder holder = new SurfaceHolder() {
+            @Override public void addCallback(Callback callback) {}
+            @Override public void removeCallback(Callback callback) {}
+            @Override public boolean isCreating() { return false; }
+            @Override public void setType(int type) {}
+            @Override public void setFixedSize(int width, int height) {}
+            @Override public void setSizeFromLayout() {}
+            @Override public void setFormat(int format) {}
+            @Override public void setKeepScreenOn(boolean screenOn) {}
+            @Override public android.graphics.Canvas lockCanvas() { return null; }
+            @Override public android.graphics.Canvas lockCanvas(android.graphics.Rect dirty) { return null; }
+            @Override public void unlockCanvasAndPost(android.graphics.Canvas canvas) {}
+            @Override public android.graphics.Rect getSurfaceFrame() { return new android.graphics.Rect(0, 0, 0, 0); }
+            @Override public Surface getSurface() { return surface; }
+        };
+        decoderRenderer.setRenderTarget(holder);
+        conn.start(new AndroidAudioRenderer(Game.this, prefConfig.enableAudioFx),
+                decoderRenderer, Game.this);
     }
 
     private void setPreferredOrientationForCurrentDisplay() {
@@ -976,7 +1024,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             streamView.getHolder().setFixedSize(prefConfig.width, prefConfig.height);
         }
         else {
-            // Set the surface to scale based on the aspect ratio of the stream
+            // Set the surface to scale based on the aspect ratio of the stream.
+            // Android XR fill mode centre-crops (covers the panel, overflowing edges).
+            if (getIntent().getBooleanExtra("androidxrFillCrop", false)) {
+                streamView.setFillMode(true);
+            }
             streamView.setDesiredAspectRatio((double)prefConfig.width / (double)prefConfig.height);
         }
 
@@ -1059,6 +1111,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onDestroy() {
+        AndroidXRSensors.stop();
         super.onDestroy();
 
         if (controllerHandler != null) {
@@ -2171,6 +2224,41 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     }
 
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        boolean handled = super.dispatchKeyEvent(event);
+        AndroidXRSensors.sendKeyInput(event);
+        return handled;
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        boolean handled = super.dispatchGenericMotionEvent(event);
+        sendXRInputMotion(event);
+        return handled;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        boolean handled = super.dispatchTouchEvent(event);
+        sendXRInputMotion(event);
+        return handled;
+    }
+
+    private void sendXRInputMotion(MotionEvent event) {
+        if (!AndroidXRSensors.isRunning()) return;
+        int width = streamView != null ? streamView.getWidth() : 0;
+        int height = streamView != null ? streamView.getHeight() : 0;
+        if (width <= 0 || height <= 0) {
+            View decor = getWindow() != null ? getWindow().getDecorView() : null;
+            if (decor != null) {
+                width = decor.getWidth();
+                height = decor.getHeight();
+            }
+        }
+        AndroidXRSensors.sendMotionInput(event, width, height);
+    }
+
     private void updateMousePosition(View touchedView, MotionEvent event) {
         // X and Y are already relative to the provided view object
         float eventX, eventY;
@@ -2556,6 +2644,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             decoderRenderer.setRenderTarget(holder);
             conn.start(new AndroidAudioRenderer(Game.this, prefConfig.enableAudioFx),
                     decoderRenderer, Game.this);
+            if (androidXRCapture && Build.VERSION.SDK_INT >= 24) {
+                final Handler capH = new Handler();
+                for (int i = 1; i <= 12; i++) {
+                    final int idx = i;
+                    capH.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            AndroidXRCapture.captureSurface(streamView, new java.io.File(AndroidXRCapture.dir(Game.this), "game-" + idx + ".png"));
+                        }
+                    }, 2000 + idx * 1000);
+                }
+            }
         }
     }
 

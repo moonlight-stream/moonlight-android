@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- XR deps require API 23/24; the XR activities are only ever launched on Android XR (API 34+). -->
+    <uses-sdk tools:overrideLibrary="androidx.xr.arcore,androidx.xr.arcore.openxr,androidx.xr.arcore.runtime,androidx.xr.runtime,androidx.xr.runtime.interfaces,androidx.xr.runtime.manifest,com.google.ar.imp.apibindings,androidx.xr.arcore.projected,androidx.xr.scenecore,androidx.xr.scenecore.runtime,androidx.xr.scenecore.spatial.core,androidx.xr.scenecore.spatial.rendering" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -7,6 +11,13 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CAPTURE_KEYBOARD" />
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <uses-permission android:name="android.permission.HAND_TRACKING" />
+    <!-- Jetpack XR depth maps (DepthMap / DepthEstimationMode): the per-pixel geometry
+         tier is gated on this; it must be declared here before a grant can take effect. -->
+    <uses-permission android:name="android.permission.SCENE_UNDERSTANDING_FINE" />
+    <!-- camera2 DEPTH16 depth fallback/telemetry (opens only when depth is requested). -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA"/>
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA"/>
 
@@ -35,6 +46,9 @@
         android:required="false" />
     <uses-feature
         android:name="android.hardware.sensor.gyroscope"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera"
         android:required="false" />
 
     <!-- Disable legacy input emulation on ChromeOS -->
@@ -186,6 +200,44 @@
             <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
             <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
         </activity>
-    </application>
+            <activity
+            android:name=".AndroidXROptionsActivity"
+            android:exported="true"
+            android:label="Moonlight XR"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.xroptions"
+            android:theme="@style/AppTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".AndroidXRAuto"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/AppTheme" />
+        <activity
+            android:name=".XrGameActivity"
+            android:exported="true"
+            android:label="Moonlight XR"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
+            android:theme="@style/AppTheme">
+            <property
+                android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
+                android:value="XR_ACTIVITY_START_MODE_FULL_SPACE_MANAGED"/>
+        </activity>
+        <activity
+            android:name=".AndroidXRFullSpaceActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
+            android:theme="@style/AppTheme">
+            <property
+                android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE"
+                android:value="XR_ACTIVITY_START_MODE_FULL_SPACE_MANAGED"/>
+        </activity>
+        <meta-data android:name="com.android.extensions.xr.HAND_TRACKING_MODE" android:value="PREFER_CONTINUITY" />
+</application>
 
 </manifest>

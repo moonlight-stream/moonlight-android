@@ -8,7 +8,13 @@ import android.view.SurfaceView;
 
 public class StreamView extends SurfaceView {
     private double desiredAspectRatio;
+    private boolean fillMode;
     private InputCallbacks inputCallbacks;
+
+    /** Fill mode: keep the stream aspect ratio but cover the whole parent (centre-crop). */
+    public void setFillMode(boolean fill) {
+        this.fillMode = fill;
+    }
 
     public void setDesiredAspectRatio(double aspectRatio) {
         this.desiredAspectRatio = aspectRatio;
@@ -47,7 +53,16 @@ public class StreamView extends SurfaceView {
         int heightSize = MeasureSpec.getSize(heightMeasureSpec);
 
         int measuredHeight, measuredWidth;
-        if (widthSize > heightSize * desiredAspectRatio) {
+        if (fillMode) {
+            // Cover the parent, preserving the stream aspect ratio (edges overflow and clip)
+            if (widthSize > heightSize * desiredAspectRatio) {
+                measuredWidth = widthSize;
+                measuredHeight = (int)(widthSize / desiredAspectRatio);
+            } else {
+                measuredHeight = heightSize;
+                measuredWidth = (int)(heightSize * desiredAspectRatio);
+            }
+        } else if (widthSize > heightSize * desiredAspectRatio) {
             measuredHeight = heightSize;
             measuredWidth = (int)(measuredHeight * desiredAspectRatio);
         } else {

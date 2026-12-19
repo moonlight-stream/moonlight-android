@@ -11,7 +11,7 @@ apply plugin: 'com.android.application'
 
 def DEPS_ORGANIZATION = "moonlight-stream"
 def DEPS_REPO = "moonlight-mobile-deps"
-def DEPS_TAG = "v1"
+def DEPS_TAG = "v3"
 def DEPS_ASSET = "moonlight-android-deps.zip"
 
 abstract class DownloadPrebuiltDepsTask extends DefaultTask {

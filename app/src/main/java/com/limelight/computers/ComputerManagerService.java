@@ -612,6 +612,7 @@ public class ComputerManagerService extends Service {
         if (verifiedServerId == null || verifiedServerId.isEmpty()) {
             return false;
         }
+        int verifiedHttpsPort = fakeDetails.httpsPort;
 
         boolean isCaTrusted = ComputerDetails.isCaTrustedServerId(verifiedServerId);
         boolean needsHttpsServerInfo = isCaTrusted;
@@ -624,7 +625,7 @@ public class ComputerManagerService extends Service {
                 existingTuple = findMatchingLegacyTupleLocked(
                         fakeDetails.legacyUniqueId,
                         fakeDetails.activeAddress,
-                        fakeDetails.httpsPort,
+                        verifiedHttpsPort,
                         verifiedServerId);
             }
 
@@ -645,10 +646,15 @@ public class ComputerManagerService extends Service {
         // Fetch serverinfo again over HTTPS to verify pairing state (and confirm GameStream HTTPS endpoint for CA hosts)
         if (needsHttpsServerInfo) {
             try {
-                NvHTTP http = new NvHTTP(fakeDetails.activeAddress, fakeDetails.httpsPort,
+                NvHTTP http = new NvHTTP(fakeDetails.activeAddress, verifiedHttpsPort,
                         idManager.getUniqueId(), existingCert,
                         PlatformBinding.getCryptoProvider(ComputerManagerService.this), isCaTrusted);
                 ComputerDetails httpsDetails = http.getComputerDetails(true);
+                if (isCaTrusted && httpsDetails.httpsPort != verifiedHttpsPort) {
+                    LimeLog.warning("HTTPS serverinfo reported unexpected HttpsPort " + httpsDetails.httpsPort +
+                            " for CA-trusted host " + fakeDetails.activeAddress + " (expected " + verifiedHttpsPort + ")");
+                    return false;
+                }
                 httpsDetails.activeAddress = fakeDetails.activeAddress;
                 httpsDetails.serverId = verifiedServerId;
                 fakeDetails.update(httpsDetails);
@@ -674,7 +680,7 @@ public class ComputerManagerService extends Service {
                         findMatchingLegacyTupleLocked(
                                 fakeDetails.legacyUniqueId,
                                 fakeDetails.activeAddress,
-                                fakeDetails.httpsPort,
+                                verifiedHttpsPort,
                                 verifiedServerId) == null;
             }
 
@@ -697,7 +703,7 @@ public class ComputerManagerService extends Service {
                     existingTuple = findMatchingLegacyTupleLocked(
                             fakeDetails.legacyUniqueId,
                             fakeDetails.activeAddress,
-                            fakeDetails.httpsPort,
+                            verifiedHttpsPort,
                             verifiedServerId);
                 }
 
@@ -810,13 +816,14 @@ public class ComputerManagerService extends Service {
                     return null;
                 }
 
+                int verifiedHttpsPort = newDetails.httpsPort;
                 VerifiedServerIdentity verified = fetchVerifiedServerIdentity(
-                        address, newDetails.httpsPort, IDENTITY_POLL_TIMEOUT_MS);
+                        address, verifiedHttpsPort, IDENTITY_POLL_TIMEOUT_MS);
                 if (!verified.valid) {
                     return null;
                 }
 
-                if (!legacyPairedCertMatchesIdentity(details.serverCert, address, newDetails.httpsPort, verified.serverId)) {
+                if (!legacyPairedCertMatchesIdentity(details.serverCert, address, verifiedHttpsPort, verified.serverId)) {
                     LimeLog.warning("Saved legacy certificate for " + details.name +
                             " does not match verified identity at " + address);
                     return null;
@@ -839,22 +846,32 @@ public class ComputerManagerService extends Service {
                     if (newDetails.legacyUniqueId == null || !newDetails.legacyUniqueId.equals(details.uuid)) {
                         return null;
                     }
+                    if (newDetails.httpsPort != verifiedHttpsPort) {
+                        LimeLog.warning("HTTPS serverinfo reported unexpected HttpsPort " + newDetails.httpsPort +
+                                " while migrating CA-trusted host " + details.name + " (expected " + verifiedHttpsPort + ")");
+                        return null;
+                    }
                 }
 
                 newDetails.serverId = verified.serverId;
                 LimeLog.info("Migrated host " + details.name + " to server ID " + verified.serverId);
             }
             else if (isCaTrusted) {
-                // For CA-trusted hosts, verify the CA identity whenever we rediscovered the HTTPS port
-                // (startup, offline->online, or switching addresses). Steady-state polls on the active
-                // address rely on NvHTTP's strict OS CA + hostname verification.
                 if (httpsPort == 0) {
+                    // For CA-trusted hosts, verify the CA identity whenever we rediscovered the HTTPS port
+                    // (startup, offline->online, or switching addresses).
                     VerifiedServerIdentity verified = fetchVerifiedServerIdentity(
                             address, newDetails.httpsPort, IDENTITY_POLL_TIMEOUT_MS);
                     if (!verified.valid || !verified.serverId.equals(details.serverId)) {
                         LimeLog.info("Found unexpected PC " + newDetails.name + " looking for " + details.name);
                         return null;
                     }
+                }
+                else if (newDetails.httpsPort != httpsPort) {
+                    // Steady-state poll returned a different HTTPS port than the one bound to this CA identity
+                    LimeLog.warning("Unexpected HttpsPort change for CA-trusted host " + details.name +
+                            " (" + httpsPort + " -> " + newDetails.httpsPort + ")");
+                    return null;
                 }
 
                 newDetails.serverId = details.serverId;

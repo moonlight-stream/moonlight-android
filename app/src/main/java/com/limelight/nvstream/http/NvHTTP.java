@@ -15,12 +15,15 @@ import java.net.InetAddress;
 import java.net.Proxy;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.KeyManagementException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.Principal;
 import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
@@ -237,6 +240,40 @@ public class NvHTTP {
         throw new IllegalStateException("No X509 trust manager found");
     }
 
+    private static boolean certMatchesPinnedSpki(Certificate peerCert, X509Certificate pinnedCert) {
+        if (!(peerCert instanceof X509Certificate) || pinnedCert == null) {
+            return false;
+        }
+        if (peerCert.equals(pinnedCert)) {
+            return true;
+        }
+
+        PublicKey peerKey = peerCert.getPublicKey();
+        PublicKey pinnedKey = pinnedCert.getPublicKey();
+        if (peerKey == null || pinnedKey == null) {
+            return false;
+        }
+
+        byte[] peerSpki = peerKey.getEncoded();
+        byte[] pinnedSpki = pinnedKey.getEncoded();
+        if (peerSpki == null || pinnedSpki == null || !MessageDigest.isEqual(peerSpki, pinnedSpki)) {
+            return false;
+        }
+
+        // Only allow SPKI fallback when the peer certificate is self-signed by that key
+        X509Certificate peerX509 = (X509Certificate) peerCert;
+        if (!peerX509.getSubjectX500Principal().equals(peerX509.getIssuerX500Principal())) {
+            return false;
+        }
+
+        try {
+            peerX509.verify(peerKey);
+            return true;
+        } catch (GeneralSecurityException e) {
+            return false;
+        }
+    }
+
     private void initializeHttpState(final LimelightCryptoProvider cryptoProvider) {
         keyManager = new X509KeyManager() {
             public String chooseClientAlias(String[] keyTypes,
@@ -268,9 +305,9 @@ public class NvHTTP {
                     // if the certificate is not trusted (expected for GFE's self-signed certs).
                     defaultTrustManager.checkServerTrusted(certs, authType);
                 } catch (CertificateException e) {
-                    // Check the server certificate if we've paired to this host
+                    // Check the server certificate/SPKI if we've paired to this host
                     if (certs.length == 1 && NvHTTP.this.serverCert != null) {
-                        if (!certs[0].equals(NvHTTP.this.serverCert)) {
+                        if (!certMatchesPinnedSpki(certs[0], NvHTTP.this.serverCert)) {
                             throw new CertificateException("Certificate mismatch");
                         }
                     }
@@ -287,8 +324,8 @@ public class NvHTTP {
             public boolean verify(String hostname, SSLSession session) {
                 try {
                     Certificate[] certificates = session.getPeerCertificates();
-                    if (certificates.length == 1 && certificates[0].equals(NvHTTP.this.serverCert)) {
-                        // Allow any hostname if it's our pinned cert
+                    if (certificates.length == 1 && certMatchesPinnedSpki(certificates[0], NvHTTP.this.serverCert)) {
+                        // Allow any hostname if it matches our pinned cert or SPKI
                         return true;
                     }
                 } catch (SSLPeerUnverifiedException e) {

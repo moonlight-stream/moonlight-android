@@ -696,29 +696,86 @@ public class ComputerManagerService extends Service {
                 } catch (UnknownHostException ignored) {}
             }
 
-            synchronized (pollingTuples) {
-                // Re-check under lock in case another thread raced and added this PC
-                PollingTuple existingTuple = findTupleByServerIdLocked(verifiedServerId);
-                if (existingTuple == null) {
-                    existingTuple = findMatchingLegacyTupleLocked(
-                            fakeDetails.legacyUniqueId,
-                            fakeDetails.activeAddress,
-                            verifiedHttpsPort,
-                            verifiedServerId);
+            // Commit while maintaining global lock order (networkLock -> pollingTuples)
+            // so we never mutate an existing tuple concurrently with its polling thread.
+            while (true) {
+                PollingTuple candidateTuple;
+                synchronized (pollingTuples) {
+                    candidateTuple = findTupleByServerIdLocked(verifiedServerId);
+                    if (candidateTuple == null) {
+                        candidateTuple = findMatchingLegacyTupleLocked(
+                                fakeDetails.legacyUniqueId,
+                                fakeDetails.activeAddress,
+                                verifiedHttpsPort,
+                                verifiedServerId);
+                    }
+
+                    if (candidateTuple == null) {
+                        dbManager.updateComputer(fakeDetails);
+                        committedDetails = addTuple(fakeDetails);
+                        break;
+                    }
                 }
 
-                if (existingTuple != null) {
-                    existingTuple.computer.update(fakeDetails);
-                    dbManager.updateComputer(existingTuple.computer);
-                    if (pollingActive && existingTuple.thread == null) {
-                        existingTuple.thread = createPollingThread(existingTuple);
-                        existingTuple.thread.start();
+                X509Certificate certToVerify = null;
+                synchronized (candidateTuple.networkLock) {
+                    synchronized (pollingTuples) {
+                        if (!pollingTuples.contains(candidateTuple)) {
+                            // Tuple was removed while we were waiting for its network lock
+                            continue;
+                        }
+
+                        boolean stillMatches = verifiedServerId.equals(candidateTuple.computer.serverId) ||
+                                ((candidateTuple.computer.serverId == null || candidateTuple.computer.serverId.isEmpty()) &&
+                                        fakeDetails.legacyUniqueId != null &&
+                                        fakeDetails.legacyUniqueId.equals(candidateTuple.computer.uuid) &&
+                                        legacyPairedCertMatchesIdentity(candidateTuple.computer.serverCert,
+                                                fakeDetails.activeAddress, verifiedHttpsPort, verifiedServerId));
+                        if (!stillMatches) {
+                            // Legacy tuple migrated to another serverId or no longer matches
+                            continue;
+                        }
+
+                        PollingTuple owner = findTupleByServerIdLocked(verifiedServerId);
+                        if (owner != null && owner != candidateTuple) {
+                            // Another tuple claimed this serverId in the meantime
+                            continue;
+                        }
+
+                        if (!isCaTrusted && candidateTuple.computer.serverCert != null &&
+                                !candidateTuple.computer.serverCert.equals(existingCert)) {
+                            // Host acquired a pinned cert after our initial check; verify over HTTPS
+                            // before merging so we don't overwrite pairState with HTTP-only state.
+                            certToVerify = candidateTuple.computer.serverCert;
+                        }
+                        else {
+                            candidateTuple.computer.update(fakeDetails);
+                            dbManager.updateComputer(candidateTuple.computer);
+                            if (pollingActive && candidateTuple.thread == null) {
+                                candidateTuple.thread = createPollingThread(candidateTuple);
+                                candidateTuple.thread.start();
+                            }
+                            committedDetails = candidateTuple.computer;
+                            break;
+                        }
                     }
-                    committedDetails = existingTuple.computer;
                 }
-                else {
-                    dbManager.updateComputer(fakeDetails);
-                    committedDetails = addTuple(fakeDetails);
+
+                if (certToVerify != null) {
+                    existingCert = certToVerify;
+                    fakeDetails.serverCert = existingCert;
+                    try {
+                        NvHTTP http = new NvHTTP(fakeDetails.activeAddress, verifiedHttpsPort,
+                                idManager.getUniqueId(), existingCert,
+                                PlatformBinding.getCryptoProvider(ComputerManagerService.this), false);
+                        ComputerDetails httpsDetails = http.getComputerDetails(true);
+                        httpsDetails.activeAddress = fakeDetails.activeAddress;
+                        httpsDetails.serverId = verifiedServerId;
+                        fakeDetails.update(httpsDetails);
+                    } catch (IOException | XmlPullParserException e) {
+                        e.printStackTrace();
+                        return false;
+                    }
                 }
             }
 
@@ -1001,7 +1058,25 @@ public class ComputerManagerService extends Service {
         LimeLog.info("Parallel poll for "+details.name+" returned address: "+details.activeAddress);
 
         if (polledDetails != null) {
-            details.update(polledDetails);
+            if (details.uuid != null) {
+                synchronized (pollingTuples) {
+                    // Atomically claim serverId when migrating a legacy host so concurrent
+                    // polling threads cannot assign the same serverId to two tuples.
+                    if ((details.serverId == null || details.serverId.isEmpty()) &&
+                            polledDetails.serverId != null && !polledDetails.serverId.isEmpty()) {
+                        PollingTuple owner = findTupleByServerIdLocked(polledDetails.serverId);
+                        if (owner != null && !owner.computer.uuid.equals(details.uuid)) {
+                            LimeLog.warning("Refusing to migrate " + details.name +
+                                    " to server ID already owned by " + owner.computer.name);
+                            return false;
+                        }
+                    }
+                    details.update(polledDetails);
+                }
+            }
+            else {
+                details.update(polledDetails);
+            }
             return true;
         }
         else {

@@ -168,7 +168,9 @@ public class ComputerDetails {
         this.pairState = details.pairState;
         this.runningGameId = details.runningGameId;
         this.nvidiaServer = details.nvidiaServer;
-        this.rawAppList = details.rawAppList;
+        if (details.rawAppList != null) {
+            this.rawAppList = details.rawAppList;
+        }
     }
 
     @Override

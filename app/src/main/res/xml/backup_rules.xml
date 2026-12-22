@@ -2,4 +2,9 @@
 <full-backup-content>
     <!-- Don't sync preferences because it often contains device-specific data -->
     <exclude domain="sharedpref" path="."/>
+
+    <!-- Don't sync client identity across devices -->
+    <exclude domain="file" path="client.crt"/>
+    <exclude domain="file" path="client.key"/>
+    <exclude domain="file" path="uniqueid"/>
 </full-backup-content>

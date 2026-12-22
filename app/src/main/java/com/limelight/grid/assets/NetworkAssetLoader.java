@@ -24,7 +24,7 @@ public class NetworkAssetLoader {
         try {
             NvHTTP http = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(tuple.computer),
                     tuple.computer.httpsPort, uniqueId, tuple.computer.serverCert,
-                    PlatformBinding.getCryptoProvider(context));
+                    PlatformBinding.getCryptoProvider(context), tuple.computer.isCaTrustedIdentity());
             in = http.getBoxArt(tuple.app);
         } catch (IOException ignored) {}
 

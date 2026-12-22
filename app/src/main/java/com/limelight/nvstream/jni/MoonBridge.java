@@ -135,6 +135,18 @@ public class MoonBridge {
     public static final int LI_PS_MISSING_RESP        = -5;
     public static final int LI_PS_ALREADY_IN_PROGRESS = -6;
     public static final int LI_PS_SERVER_ERROR        = -7;
+    public static final int LI_PS_SERVER_ID_MISMATCH  = -8;
+
+    public static final int LI_SID_OK              = 0;
+    public static final int LI_SID_VERIFY_TRUST    = 1;
+    public static final int LI_SID_FAILED         = -1;
+    public static final int LI_SID_CONNECT_FAILED = -2;
+    public static final int LI_SID_TLS_FAILED     = -3;
+    public static final int LI_SID_CRYPTO_ERROR   = -4;
+    public static final int LI_SID_HOST_MISMATCH  = -5;
+
+    public static final String LI_SID_PREFIX_SPKI = "spki-";
+    public static final String LI_SID_PREFIX_CA   = "ca-";
 
     public static class PairingHttpRequest {
         public final String path;
@@ -175,6 +187,18 @@ public class MoonBridge {
         public ClientKeyPair(String clientCertPem, String clientKeyPem) {
             this.clientCertPem = clientCertPem;
             this.clientKeyPem = clientKeyPem;
+        }
+    }
+
+    public static class ServerIdentityResult {
+        public final int status;
+        public final String serverId;
+        public final String peerCertChainPem;
+
+        public ServerIdentityResult(int status, String serverId, String peerCertChainPem) {
+            this.status = status;
+            this.serverId = serverId;
+            this.peerCertChainPem = peerCertChainPem;
         }
     }
 
@@ -471,7 +495,8 @@ public class MoonBridge {
     public static native boolean guessControllerHasShareButton(int vendorId, int productId);
 
     public static native long allocatePairingContext(String pin, String clientCertPem, String clientKeyPem,
-                                                     String uniqueId, String clientDeviceName, String appVersion);
+                                                     String uniqueId, String clientDeviceName, String appVersion,
+                                                     String expectedServerId, String serverAddress, int httpsPort);
 
     public static native void freePairingContext(long ctx);
 
@@ -481,6 +506,10 @@ public class MoonBridge {
 
     public static native ClientKeyPair generateClientKeyPair(String algorithm, String parameter,
                                                               String commonName, int validityDays);
+
+    public static native ServerIdentityResult fetchServerIdentity(String address, int httpsPort, int timeoutMs);
+
+    public static native ServerIdentityResult computeServerIdentityFromCert(String certChainPem, String address, int httpsPort);
 
     public static native void init();
 }

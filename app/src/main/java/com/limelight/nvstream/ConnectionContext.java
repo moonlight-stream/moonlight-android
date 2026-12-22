@@ -11,6 +11,7 @@ public class ConnectionContext {
     public int httpsPort;
     public boolean isNvidiaServerSoftware;
     public X509Certificate serverCert;
+    public boolean preferHttps;
     public StreamConfiguration streamConfig;
     public NvConnectionListener connListener;
     public SecretKey riKey;

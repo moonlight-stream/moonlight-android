@@ -415,7 +415,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
                     httpConn = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer),
                             computer.httpsPort, managerBinder.getUniqueId(), computer.serverCert,
-                            PlatformBinding.getCryptoProvider(PcView.this));
+                            PlatformBinding.getCryptoProvider(PcView.this), computer.isCaTrustedIdentity());
                     if (httpConn.getPairState() == PairState.PAIRED) {
                         // Don't display any toast, but open the app list
                         message = null;
@@ -431,7 +431,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
 
                         PairingManager pm = httpConn.getPairingManager();
 
-                        PairState pairState = pm.pair(httpConn.getServerInfo(true), pinStr);
+                        PairState pairState = pm.pair(httpConn.getServerInfo(true), pinStr, computer.serverId);
                         if (pairState == PairState.PIN_WRONG) {
                             message = getResources().getString(R.string.pair_incorrect_pin);
                         }
@@ -451,8 +451,11 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                             message = null;
                             success = true;
 
-                            // Pin this certificate for later HTTPS use
-                            managerBinder.getComputer(computer.uuid).serverCert = pm.getPairedCert();
+                            // Pin this certificate for later HTTPS use (null for CA-trusted hosts)
+                            ComputerDetails managedComputer = managerBinder.getComputer(computer.uuid);
+                            if (managedComputer != null) {
+                                managedComputer.serverCert = pm.getPairedCert();
+                            }
 
                             // Invalidate reachability information after pairing to force
                             // a refresh before reading pair state again
@@ -549,7 +552,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                 try {
                     httpConn = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer),
                             computer.httpsPort, managerBinder.getUniqueId(), computer.serverCert,
-                            PlatformBinding.getCryptoProvider(PcView.this));
+                            PlatformBinding.getCryptoProvider(PcView.this), computer.isCaTrustedIdentity());
                     if (httpConn.getPairState() == PairingManager.PairState.PAIRED) {
                         httpConn.unpair();
                         if (httpConn.getPairState() == PairingManager.PairState.NOT_PAIRED) {

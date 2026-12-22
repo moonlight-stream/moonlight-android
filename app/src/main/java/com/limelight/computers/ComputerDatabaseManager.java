@@ -40,6 +40,7 @@ public class ComputerDatabaseManager {
 
     private static final String MAC_ADDRESS_COLUMN_NAME = "MacAddress";
     private static final String SERVER_CERT_COLUMN_NAME = "ServerCert";
+    private static final String SERVER_ID_COLUMN_NAME = "ServerId";
 
     private SQLiteDatabase computerDb;
 
@@ -62,9 +63,26 @@ public class ComputerDatabaseManager {
     private void initializeDb(Context c) {
         // Create tables if they aren't already there
         computerDb.execSQL(String.format((Locale)null,
-                "CREATE TABLE IF NOT EXISTS %s(%s TEXT PRIMARY KEY, %s TEXT NOT NULL, %s TEXT NOT NULL, %s TEXT, %s TEXT)",
+                "CREATE TABLE IF NOT EXISTS %s(%s TEXT PRIMARY KEY, %s TEXT NOT NULL, %s TEXT NOT NULL, %s TEXT, %s TEXT, %s TEXT)",
                 COMPUTER_TABLE_NAME, COMPUTER_UUID_COLUMN_NAME, COMPUTER_NAME_COLUMN_NAME,
-                ADDRESSES_COLUMN_NAME, MAC_ADDRESS_COLUMN_NAME, SERVER_CERT_COLUMN_NAME));
+                ADDRESSES_COLUMN_NAME, MAC_ADDRESS_COLUMN_NAME, SERVER_CERT_COLUMN_NAME,
+                SERVER_ID_COLUMN_NAME));
+
+        boolean hasServerIdColumn = false;
+        try (final Cursor colCursor = computerDb.rawQuery("PRAGMA table_info(" + COMPUTER_TABLE_NAME + ")", null)) {
+            int nameIndex = colCursor.getColumnIndex("name");
+            while (colCursor.moveToNext()) {
+                if (nameIndex >= 0 && SERVER_ID_COLUMN_NAME.equals(colCursor.getString(nameIndex))) {
+                    hasServerIdColumn = true;
+                    break;
+                }
+            }
+        }
+        if (!hasServerIdColumn) {
+            computerDb.execSQL(String.format((Locale)null,
+                    "ALTER TABLE %s ADD COLUMN %s TEXT",
+                    COMPUTER_TABLE_NAME, SERVER_ID_COLUMN_NAME));
+        }
 
         // Move all computers from the old DB (if any) to the new one
         List<ComputerDetails> oldComputers = LegacyDatabaseReader.migrateAllComputers(c);
@@ -124,8 +142,9 @@ public class ComputerDatabaseManager {
         }
 
         values.put(MAC_ADDRESS_COLUMN_NAME, details.macAddress);
+        values.put(SERVER_ID_COLUMN_NAME, details.serverId);
         try {
-            if (details.serverCert != null) {
+            if (!details.isCaTrustedIdentity() && details.serverCert != null) {
                 values.put(SERVER_CERT_COLUMN_NAME, details.serverCert.getEncoded());
             }
             else {
@@ -163,15 +182,22 @@ public class ComputerDatabaseManager {
 
         details.macAddress = c.getString(3);
 
-        try {
-            byte[] derCertData = c.getBlob(4);
+        int serverIdColumnIndex = c.getColumnIndex(SERVER_ID_COLUMN_NAME);
+        if (serverIdColumnIndex >= 0) {
+            details.serverId = c.getString(serverIdColumnIndex);
+        }
 
-            if (derCertData != null) {
-                details.serverCert = (X509Certificate) CertificateFactory.getInstance("X.509")
-                        .generateCertificate(new ByteArrayInputStream(derCertData));
+        if (!details.isCaTrustedIdentity()) {
+            try {
+                byte[] derCertData = c.getBlob(4);
+
+                if (derCertData != null) {
+                    details.serverCert = (X509Certificate) CertificateFactory.getInstance("X.509")
+                            .generateCertificate(new ByteArrayInputStream(derCertData));
+                }
+            } catch (CertificateException e) {
+                e.printStackTrace();
             }
-        } catch (CertificateException e) {
-            e.printStackTrace();
         }
 
         // This signifies we don't have dynamic state (like pair state)
@@ -223,6 +249,24 @@ public class ComputerDatabaseManager {
         try (final Cursor c = computerDb.query(
                 COMPUTER_TABLE_NAME, null, COMPUTER_UUID_COLUMN_NAME+"=?",
                 new String[]{ uuid }, null, null, null)
+        ) {
+            if (!c.moveToFirst()) {
+                // No matching computer
+                return null;
+            }
+
+            return getComputerFromCursor(c);
+        }
+    }
+
+    public ComputerDetails getComputerByServerId(String serverId) {
+        if (serverId == null || serverId.isEmpty()) {
+            return null;
+        }
+
+        try (final Cursor c = computerDb.query(
+                COMPUTER_TABLE_NAME, null, SERVER_ID_COLUMN_NAME+"=?",
+                new String[]{ serverId }, null, null, null)
         ) {
             if (!c.moveToFirst()) {
                 // No matching computer

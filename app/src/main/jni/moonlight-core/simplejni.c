@@ -369,14 +369,21 @@ cleanup:
 JNIEXPORT jlong JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_allocatePairingContext(JNIEnv *env, jclass clazz,
                                                                   jstring pin, jstring clientCertPem, jstring clientKeyPem,
-                                                                  jstring uniqueId, jstring clientDeviceName, jstring appVersion) {
+                                                                  jstring uniqueId, jstring clientDeviceName, jstring appVersion,
+                                                                  jstring expectedServerId, jstring serverAddress, jint httpsPort) {
     const char* pinStr = NULL;
     const char* clientCertPemStr = NULL;
     const char* clientKeyPemStr = NULL;
     const char* uniqueIdStr = NULL;
     const char* clientDeviceNameStr = NULL;
     const char* appVersionStr = NULL;
+    const char* expectedServerIdStr = NULL;
+    const char* serverAddressStr = NULL;
     PPAIRING_CONTEXT ctx = NULL;
+
+    if (httpsPort < 0 || httpsPort > UINT16_MAX) {
+        goto cleanup;
+    }
 
     if (pin != NULL) {
         pinStr = (*env)->GetStringUTFChars(env, pin, NULL);
@@ -414,6 +421,18 @@ Java_com_limelight_nvstream_jni_MoonBridge_allocatePairingContext(JNIEnv *env, j
             goto cleanup;
         }
     }
+    if (expectedServerId != NULL) {
+        expectedServerIdStr = (*env)->GetStringUTFChars(env, expectedServerId, NULL);
+        if (expectedServerIdStr == NULL) {
+            goto cleanup;
+        }
+    }
+    if (serverAddress != NULL) {
+        serverAddressStr = (*env)->GetStringUTFChars(env, serverAddress, NULL);
+        if (serverAddressStr == NULL) {
+            goto cleanup;
+        }
+    }
 
     PAIRING_CONFIG config = {
         .pin = pinStr,
@@ -422,11 +441,20 @@ Java_com_limelight_nvstream_jni_MoonBridge_allocatePairingContext(JNIEnv *env, j
         .uniqueId = uniqueIdStr,
         .clientDeviceName = clientDeviceNameStr,
         .appVersion = appVersionStr,
+        .expectedServerId = expectedServerIdStr,
+        .serverAddress = serverAddressStr,
+        .httpsPort = (uint16_t)httpsPort,
     };
 
     ctx = LiAllocatePairingContext(&config);
 
 cleanup:
+    if (serverAddressStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, serverAddress, serverAddressStr);
+    }
+    if (expectedServerIdStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, expectedServerId, expectedServerIdStr);
+    }
     if (appVersionStr != NULL) {
         (*env)->ReleaseStringUTFChars(env, appVersion, appVersionStr);
     }
@@ -582,4 +610,109 @@ Java_com_limelight_nvstream_jni_MoonBridge_nextPairingStep(JNIEnv *env, jclass c
     }
 
     return (*env)->NewObject(env, stepResultClass, stepResultCtor, (jint)status, reqObj);
+}
+
+static jobject createServerIdentityResult(JNIEnv *env, int status, PSERVER_IDENTITY identity) {
+    jobject result = NULL;
+
+    jclass resultClass = (*env)->FindClass(env, "com/limelight/nvstream/jni/MoonBridge$ServerIdentityResult");
+    if (resultClass == NULL || (*env)->ExceptionCheck(env)) {
+        goto cleanup;
+    }
+
+    jmethodID resultCtor = (*env)->GetMethodID(env, resultClass, "<init>",
+                                               "(ILjava/lang/String;Ljava/lang/String;)V");
+    if (resultCtor == NULL || (*env)->ExceptionCheck(env)) {
+        goto cleanup;
+    }
+
+    jstring serverIdStr = NULL;
+    jstring peerCertChainPemStr = NULL;
+    if (identity != NULL) {
+        if (identity->serverId != NULL) {
+            serverIdStr = (*env)->NewStringUTF(env, identity->serverId);
+            if (serverIdStr == NULL || (*env)->ExceptionCheck(env)) {
+                goto cleanup;
+            }
+        }
+        if (identity->peerCertChainPem != NULL) {
+            peerCertChainPemStr = (*env)->NewStringUTF(env, identity->peerCertChainPem);
+            if (peerCertChainPemStr == NULL || (*env)->ExceptionCheck(env)) {
+                goto cleanup;
+            }
+        }
+    }
+
+    result = (*env)->NewObject(env, resultClass, resultCtor,
+                               (jint)status, serverIdStr, peerCertChainPemStr);
+
+cleanup:
+    if (identity != NULL) {
+        LiFreeServerIdentity(identity);
+    }
+    return result;
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_fetchServerIdentity(JNIEnv *env, jclass clazz,
+                                                             jstring address, jint httpsPort, jint timeoutMs) {
+    const char* addressStr = NULL;
+    PSERVER_IDENTITY identity = NULL;
+    int status = LI_SID_FAILED;
+
+    if (address == NULL || httpsPort <= 0 || httpsPort > UINT16_MAX) {
+        return createServerIdentityResult(env, LI_SID_FAILED, NULL);
+    }
+
+    addressStr = (*env)->GetStringUTFChars(env, address, NULL);
+    if (addressStr == NULL) {
+        return NULL;
+    }
+
+    status = LiFetchServerIdentity(addressStr,
+                                   (uint16_t)httpsPort,
+                                   timeoutMs > 0 ? (uint32_t)timeoutMs : 0,
+                                   &identity);
+
+    (*env)->ReleaseStringUTFChars(env, address, addressStr);
+
+    return createServerIdentityResult(env, status, identity);
+}
+
+JNIEXPORT jobject JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_computeServerIdentityFromCert(JNIEnv *env, jclass clazz,
+                                                                       jstring certChainPem, jstring address, jint httpsPort) {
+    const char* certChainPemStr = NULL;
+    const char* addressStr = NULL;
+    PSERVER_IDENTITY identity = NULL;
+    int status = LI_SID_FAILED;
+
+    if (certChainPem == NULL || httpsPort < 0 || httpsPort > UINT16_MAX) {
+        return createServerIdentityResult(env, LI_SID_FAILED, NULL);
+    }
+
+    certChainPemStr = (*env)->GetStringUTFChars(env, certChainPem, NULL);
+    if (certChainPemStr == NULL) {
+        return NULL;
+    }
+
+    if (address != NULL) {
+        addressStr = (*env)->GetStringUTFChars(env, address, NULL);
+        if (addressStr == NULL) {
+            (*env)->ReleaseStringUTFChars(env, certChainPem, certChainPemStr);
+            return NULL;
+        }
+    }
+
+    status = LiComputeServerIdentityFromCert(certChainPemStr,
+                                             addressStr,
+                                             (uint16_t)httpsPort,
+                                             &identity);
+
+    if (addressStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, address, addressStr);
+    }
+    (*env)->ReleaseStringUTFChars(env, certChainPem, certChainPemStr);
+
+    return createServerIdentityResult(env, status, identity);
 }

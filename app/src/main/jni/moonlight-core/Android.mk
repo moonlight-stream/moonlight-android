@@ -24,6 +24,13 @@ include $(PREBUILT_STATIC_LIBRARY)
 
 LOCAL_PATH := $(PREBUILT_LIBS_DIR)/openssl
 include $(CLEAR_VARS)
+LOCAL_MODULE := libssl
+LOCAL_SRC_FILES := $(TARGET_ARCH_ABI)/libssl.a
+LOCAL_EXPORT_C_INCLUDES := $(LOCAL_PATH)/include
+include $(PREBUILT_STATIC_LIBRARY)
+
+LOCAL_PATH := $(PREBUILT_LIBS_DIR)/openssl
+include $(CLEAR_VARS)
 LOCAL_MODULE := libcrypto
 LOCAL_SRC_FILES := $(TARGET_ARCH_ABI)/libcrypto.a
 LOCAL_EXPORT_C_INCLUDES := $(LOCAL_PATH)/include
@@ -93,7 +100,7 @@ endif
 
 LOCAL_LDLIBS := -llog
 
-LOCAL_STATIC_LIBRARIES := libopus libcrypto libexpat cpufeatures
+LOCAL_STATIC_LIBRARIES := libopus libssl libcrypto libexpat cpufeatures
 LOCAL_LDFLAGS += -Wl,--exclude-libs,ALL
 
 LOCAL_BRANCH_PROTECTION := standard

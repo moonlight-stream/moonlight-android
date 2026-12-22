@@ -58,6 +58,10 @@ public class PairingManager {
     }
 
     public PairState pair(String serverInfo, String pin) throws IOException, XmlPullParserException {
+        return pair(serverInfo, pin, null);
+    }
+
+    public PairState pair(String serverInfo, String pin, String expectedServerId) throws IOException, XmlPullParserException {
         serverCert = null;
 
         byte[] pemCertBytes = cryptoProvider.getPemEncodedClientCertificate();
@@ -68,6 +72,19 @@ public class PairingManager {
         }
 
         String appVersion = (serverInfo != null) ? http.getServerVersion(serverInfo) : null;
+        boolean hasExpectedServerId = expectedServerId != null && !expectedServerId.isEmpty();
+        String serverAddress = null;
+        int httpsPort = 0;
+        if (hasExpectedServerId) {
+            serverAddress = http.getAddress().address;
+            httpsPort = http.getHttpsPort();
+            if (httpsPort == 0 && serverInfo != null) {
+                httpsPort = http.getHttpsPort(serverInfo);
+            }
+            if (httpsPort == 0) {
+                httpsPort = http.getHttpsUrl(true).port();
+            }
+        }
 
         long ctx = MoonBridge.allocatePairingContext(
                 pin,
@@ -75,13 +92,16 @@ public class PairingManager {
                 new String(pemKeyBytes, StandardCharsets.UTF_8),
                 http.getUniqueId(),
                 Build.MODEL,
-                appVersion);
+                appVersion,
+                hasExpectedServerId ? expectedServerId : null,
+                serverAddress,
+                httpsPort);
         if (ctx == 0) {
             LimeLog.severe("Failed to allocate pairing context");
             return PairState.FAILED;
         }
 
-        X509Certificate unverifiedServerCert = null;
+        X509Certificate pinnedServerCert = null;
         byte[] prevBody = null;
         int status;
 
@@ -98,16 +118,23 @@ public class PairingManager {
                 }
 
                 MoonBridge.PairingHttpRequest req = stepResult.nextRequest;
-                if (req.unverifiedCertPem != null) {
-                    unverifiedServerCert = parsePemCert(req.unverifiedCertPem);
-                    if (unverifiedServerCert == null) {
-                        LimeLog.severe("Failed to parse plaincert");
-                        prevBody = null;
-                        continue;
-                    }
+                if (req.useHttps) {
+                    if (req.unverifiedCertPem != null) {
+                        pinnedServerCert = parsePemCert(req.unverifiedCertPem);
+                        if (pinnedServerCert == null) {
+                            LimeLog.severe("Failed to parse plaincert");
+                            prevBody = null;
+                            continue;
+                        }
 
-                    // Pin this cert for TLS until pairing completes.
-                    http.setServerCert(unverifiedServerCert);
+                        // Temporarily pin this self-signed cert for TLS until pairing completes.
+                        http.setServerCert(pinnedServerCert);
+                    }
+                    else {
+                        // CA-issued cert: leave serverCert null so NvHTTP enforces full OS CA and hostname validation.
+                        pinnedServerCert = null;
+                        http.setServerCert(null);
+                    }
                 }
 
                 try {
@@ -150,15 +177,18 @@ public class PairingManager {
 
         switch (status) {
             case MoonBridge.LI_PS_OK:
-                if (unverifiedServerCert == null) {
+                if (!ComputerDetails.isCaTrustedServerId(expectedServerId) && pinnedServerCert == null) {
                     return PairState.FAILED;
                 }
-                serverCert = unverifiedServerCert;
+                serverCert = pinnedServerCert;
                 return PairState.PAIRED;
             case MoonBridge.LI_PS_INCORRECT_PIN:
                 return PairState.PIN_WRONG;
             case MoonBridge.LI_PS_ALREADY_IN_PROGRESS:
                 return PairState.ALREADY_IN_PROGRESS;
+            case MoonBridge.LI_PS_SERVER_ID_MISMATCH:
+                LimeLog.warning("Pairing failed due to server identity mismatch");
+                return PairState.FAILED;
             default:
                 return PairState.FAILED;
         }

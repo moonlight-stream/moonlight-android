@@ -1,5 +1,7 @@
 package com.limelight.nvstream.http;
 
+import com.limelight.nvstream.jni.MoonBridge;
+
 import java.security.cert.X509Certificate;
 import java.util.Objects;
 
@@ -59,6 +61,7 @@ public class ComputerDetails {
 
     // Persistent attributes
     public String uuid;
+    public String serverId;
     public String name;
     public AddressTuple localAddress;
     public AddressTuple remoteAddress;
@@ -76,6 +79,15 @@ public class ComputerDetails {
     public int runningGameId;
     public String rawAppList;
     public boolean nvidiaServer;
+    public String legacyUniqueId;
+
+    public static boolean isCaTrustedServerId(String id) {
+        return id != null && id.startsWith(MoonBridge.LI_SID_PREFIX_CA);
+    }
+
+    public boolean isCaTrustedIdentity() {
+        return isCaTrustedServerId(serverId);
+    }
 
     public ComputerDetails() {
         // Use defaults
@@ -111,7 +123,15 @@ public class ComputerDetails {
     public void update(ComputerDetails details) {
         this.state = details.state;
         this.name = details.name;
-        this.uuid = details.uuid;
+        if (this.uuid == null && details.uuid != null) {
+            this.uuid = details.uuid;
+        }
+        if (details.serverId != null && !details.serverId.isEmpty()) {
+            this.serverId = details.serverId;
+        }
+        if (details.legacyUniqueId != null) {
+            this.legacyUniqueId = details.legacyUniqueId;
+        }
         if (details.activeAddress != null) {
             this.activeAddress = details.activeAddress;
         }
@@ -137,7 +157,10 @@ public class ComputerDetails {
         if (details.macAddress != null && !details.macAddress.equals("00:00:00:00:00:00")) {
             this.macAddress = details.macAddress;
         }
-        if (details.serverCert != null) {
+        if (this.isCaTrustedIdentity()) {
+            this.serverCert = null;
+        }
+        else if (details.serverCert != null) {
             this.serverCert = details.serverCert;
         }
         this.externalPort = details.externalPort;
@@ -154,7 +177,7 @@ public class ComputerDetails {
         str.append("Name: ").append(name).append("\n");
         str.append("State: ").append(state).append("\n");
         str.append("Active Address: ").append(activeAddress).append("\n");
-        str.append("UUID: ").append(uuid).append("\n");
+        str.append("UUID: ").append(serverId != null && !serverId.isEmpty() ? serverId : uuid).append("\n");
         str.append("Local Address: ").append(localAddress).append("\n");
         str.append("Remote Address: ").append(remoteAddress).append("\n");
         str.append("IPv6 Address: ").append(ipv6Address).append("\n");

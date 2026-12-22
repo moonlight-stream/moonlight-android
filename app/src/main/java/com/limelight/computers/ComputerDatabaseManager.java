@@ -231,8 +231,12 @@ public class ComputerDatabaseManager {
      * @return The computer details, or null if no computer with that UUID exists
      */
     public ComputerDetails getComputerByUUID(String uuid) {
+        if (uuid == null || uuid.isEmpty()) {
+            return null;
+        }
+
         try (final Cursor c = computerDb.query(
-                COMPUTER_TABLE_NAME, null, COMPUTER_UUID_COLUMN_NAME+"=?",
+                COMPUTER_TABLE_NAME, null, COMPUTER_UUID_COLUMN_NAME+" COLLATE NOCASE=?",
                 new String[]{ uuid }, null, null, null)
         ) {
             if (!c.moveToFirst()) {
@@ -250,7 +254,7 @@ public class ComputerDatabaseManager {
         }
 
         try (final Cursor c = computerDb.query(
-                COMPUTER_TABLE_NAME, null, SERVER_ID_COLUMN_NAME+"=?",
+                COMPUTER_TABLE_NAME, null, SERVER_ID_COLUMN_NAME+" COLLATE NOCASE=?",
                 new String[]{ serverId }, null, null, null)
         ) {
             if (!c.moveToFirst()) {

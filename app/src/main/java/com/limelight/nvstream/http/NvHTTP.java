@@ -603,7 +603,7 @@ public class NvHTTP {
         getServerVersion(serverInfo);
 
         details.name = getXmlString(serverInfo, "hostname", false);
-        if (details.name == null || details.name.isEmpty()) {
+        if (details.name == null || details.name.trim().isEmpty()) {
             details.name = "UNKNOWN";
         }
 

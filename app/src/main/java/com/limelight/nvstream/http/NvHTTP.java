@@ -31,6 +31,7 @@ import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.Collection;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.ListIterator;
 import java.util.Stack;
 import java.util.UUID;
@@ -59,6 +60,7 @@ import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.nvstream.jni.MoonBridge;
 
 import okhttp3.ConnectionPool;
+import okhttp3.Handshake;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -538,6 +540,7 @@ public class NvHTTP {
 
         details.httpsPort = getHttpsPort(serverInfo);
         this.httpsPort = details.httpsPort;
+        details.serverCert = this.serverCert;
 
         details.macAddress = getXmlString(serverInfo, "mac", false);
 
@@ -614,6 +617,21 @@ public class NvHTTP {
         ResponseBody body = response.body();
         
         if (response.isSuccessful()) {
+            // If a self-signed server renewed its certificate using the same keypair,
+            // update serverCert so callers (such as ComputerManagerService) persist the new cert.
+            if (this.serverCert != null && completeUrl.isHttps()) {
+                Handshake handshake = response.handshake();
+                if (handshake != null) {
+                    List<Certificate> peerCerts = handshake.peerCertificates();
+                    if (peerCerts.size() == 1 && peerCerts.get(0) instanceof X509Certificate) {
+                        X509Certificate peerCert = (X509Certificate) peerCerts.get(0);
+                        if (!peerCert.equals(this.serverCert) && certMatchesPinnedSpki(peerCert, this.serverCert)) {
+                            LimeLog.info("Updating pinned server certificate after same-key renewal for " + address);
+                            this.serverCert = peerCert;
+                        }
+                    }
+                }
+            }
             return body;
         }
         

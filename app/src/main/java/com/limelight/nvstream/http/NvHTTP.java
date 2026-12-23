@@ -32,7 +32,6 @@ import java.security.cert.X509Certificate;
 import java.util.Collection;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.ListIterator;
 import java.util.Stack;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -365,8 +364,12 @@ public class NvHTTP {
     public HttpUrl getHttpsUrl(boolean likelyOnline) throws IOException {
         if (httpsPort == 0) {
             // Fetch the HTTPS port if we don't have it already
-            httpsPort = getHttpsPort(openHttpConnectionToString(likelyOnline ? httpClientLongConnectTimeout : httpClientShortConnectTimeout,
-                    baseUrlHttp, "serverinfo"));
+            try {
+                httpsPort = getHttpsPort(openHttpConnectionToString(likelyOnline ? httpClientLongConnectTimeout : httpClientShortConnectTimeout,
+                        baseUrlHttp, "serverinfo"));
+            } catch (XmlPullParserException e) {
+                throw new IOException(e);
+            }
         }
 
         return new HttpUrl.Builder().scheme("https").host(baseUrlHttp.host()).port(httpsPort).build();
@@ -594,6 +597,9 @@ public class NvHTTP {
     public ComputerDetails getComputerDetails(String serverInfo) throws IOException, XmlPullParserException {
         ComputerDetails details = new ComputerDetails();
 
+        // Validate mandatory appversion field is present
+        getServerVersion(serverInfo);
+
         details.name = getXmlString(serverInfo, "hostname", false);
         if (details.name == null || details.name.isEmpty()) {
             details.name = "UNKNOWN";
@@ -781,16 +787,27 @@ public class NvHTTP {
     }
 
     public PairingManager.PairState getPairState(String serverInfo) throws IOException, XmlPullParserException {
-        // appversion is present in all supported GFE versions
-        return NvHTTP.getXmlString(serverInfo, "PairStatus", true).equals("1") ?
-                PairState.PAIRED : PairState.NOT_PAIRED;
+        String pairStatus = NvHTTP.getXmlString(serverInfo, "PairStatus", true);
+        if ("1".equals(pairStatus)) {
+            return PairState.PAIRED;
+        }
+        else if ("0".equals(pairStatus)) {
+            return PairState.NOT_PAIRED;
+        }
+        else {
+            throw new XmlPullParserException("Malformed PairStatus field: " + pairStatus);
+        }
     }
     
     public long getMaxLumaPixelsH264(String serverInfo) throws XmlPullParserException, IOException {
         // MaxLumaPixelsH264 wasn't present on old GFE versions
         String str = getXmlString(serverInfo, "MaxLumaPixelsH264", false);
         if (str != null) {
-            return Long.parseLong(str);
+            try {
+                return Long.parseLong(str);
+            } catch (NumberFormatException e) {
+                throw new XmlPullParserException("Malformed MaxLumaPixelsH264 field: " + str);
+            }
         } else {
             return 0;
         }
@@ -800,7 +817,11 @@ public class NvHTTP {
         // MaxLumaPixelsHEVC wasn't present on old GFE versions
         String str = getXmlString(serverInfo, "MaxLumaPixelsHEVC", false);
         if (str != null) {
-            return Long.parseLong(str);
+            try {
+                return Long.parseLong(str);
+            } catch (NumberFormatException e) {
+                throw new XmlPullParserException("Malformed MaxLumaPixelsHEVC field: " + str);
+            }
         } else {
             return 0;
         }
@@ -818,7 +839,11 @@ public class NvHTTP {
         // ServerCodecModeSupport wasn't present on old GFE versions
         String str = getXmlString(serverInfo, "ServerCodecModeSupport", false);
         if (str != null) {
-            return Long.parseLong(str);
+            try {
+                return Long.parseLong(str);
+            } catch (NumberFormatException e) {
+                throw new XmlPullParserException("Malformed ServerCodecModeSupport field: " + str);
+            }
         } else {
             return 0;
         }
@@ -849,37 +874,52 @@ public class NvHTTP {
         // has the semantics that its name would indicate. To contain the effects of this change as much
         // as possible, we'll force the current game to zero if the server isn't in a streaming session.
         if (getXmlString(serverInfo, "state", true).endsWith("_SERVER_BUSY")) {
-            return Integer.parseInt(getXmlString(serverInfo, "currentgame", true));
+            String currentGameStr = getXmlString(serverInfo, "currentgame", true);
+            try {
+                return Integer.parseInt(currentGameStr);
+            } catch (NumberFormatException e) {
+                throw new XmlPullParserException("Malformed currentgame field: " + currentGameStr);
+            }
         }
         else {
             return 0;
         }
     }
 
-    public int getHttpsPort(String serverInfo) {
-        try {
-            return Integer.parseInt(getXmlString(serverInfo, "HttpsPort", true));
-        } catch (XmlPullParserException e) {
-            e.printStackTrace();
-            return DEFAULT_HTTPS_PORT;
-        } catch (IOException e) {
-            e.printStackTrace();
+    public int getHttpsPort(String serverInfo) throws XmlPullParserException, IOException {
+        String httpsPortStr = getXmlString(serverInfo, "HttpsPort", false);
+        if (httpsPortStr == null) {
             return DEFAULT_HTTPS_PORT;
         }
+        int port;
+        try {
+            port = Integer.parseInt(httpsPortStr);
+        } catch (NumberFormatException e) {
+            throw new XmlPullParserException("Malformed HttpsPort field: " + httpsPortStr);
+        }
+        if (port < 1 || port > 65535) {
+            throw new XmlPullParserException("Malformed HttpsPort field: " + httpsPortStr);
+        }
+        return port;
     }
 
-    public int getExternalPort(String serverInfo) {
+    public int getExternalPort(String serverInfo) throws XmlPullParserException, IOException {
         // This is an extension which is not present in GFE. It is present for Sunshine to be able
         // to support dynamic HTTP WAN ports without requiring the user to manually enter the port.
-        try {
-            return Integer.parseInt(getXmlString(serverInfo, "ExternalPort", true));
-        } catch (XmlPullParserException e) {
-            // Expected on non-Sunshine servers
-            return baseUrlHttp.port();
-        } catch (IOException e) {
-            e.printStackTrace();
+        String externalPortStr = getXmlString(serverInfo, "ExternalPort", false);
+        if (externalPortStr == null) {
             return baseUrlHttp.port();
         }
+        int port;
+        try {
+            port = Integer.parseInt(externalPortStr);
+        } catch (NumberFormatException e) {
+            throw new XmlPullParserException("Malformed ExternalPort field: " + externalPortStr);
+        }
+        if (port < 1 || port > 65535) {
+            throw new XmlPullParserException("Malformed ExternalPort field: " + externalPortStr);
+        }
+        return port;
     }
 
     /**
@@ -922,64 +962,110 @@ public class NvHTTP {
     }
     
     public static LinkedList<NvApp> getAppListByReader(Reader r) throws XmlPullParserException, IOException {
-        XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
-        factory.setNamespaceAware(true);
-        XmlPullParser xpp = factory.newPullParser();
-
-        xpp.setInput(r);
-        int eventType = xpp.getEventType();
-        LinkedList<NvApp> appList = new LinkedList<NvApp>();
-        Stack<String> currentTag = new Stack<String>();
+        XmlPullParser xpp = createXmlPullParser();
+        LinkedList<NvApp> appList = new LinkedList<>();
+        Stack<String> currentTag = new Stack<>();
+        boolean sawRoot = false;
         boolean rootTerminated = false;
+        NvApp currentApp = null;
+        int appDepth = -1;
+        String currentFieldName = null;
+        StringBuilder currentFieldText = null;
 
-        while (eventType != XmlPullParser.END_DOCUMENT) {
-            switch (eventType) {
-            case (XmlPullParser.START_TAG):
-                if (xpp.getName().equals("root")) {
-                    verifyResponseStatus(xpp);
+        try {
+            xpp.setInput(r);
+            int eventType = xpp.getEventType();
+
+            while (eventType != XmlPullParser.END_DOCUMENT) {
+                switch (eventType) {
+                case (XmlPullParser.START_TAG): {
+                    String name = xpp.getName();
+                    if (currentTag.size() >= MAX_XML_DEPTH) {
+                        throw new XmlPullParserException("Malformed XML: Maximum nesting depth exceeded");
+                    }
+                    if (currentTag.isEmpty()) {
+                        if (sawRoot || !"root".equals(name)) {
+                            throw new XmlPullParserException("Malformed XML: Unexpected root element: " + name);
+                        }
+                        verifyResponseStatus(xpp);
+                        sawRoot = true;
+                    }
+                    currentTag.push(name);
+                    if ("App".equals(name)) {
+                        if (currentApp != null) {
+                            throw new XmlPullParserException("Malformed XML: Nested App element");
+                        }
+                        currentApp = new NvApp();
+                        appDepth = currentTag.size();
+                        appList.addLast(currentApp);
+                    }
+                    else if (currentApp != null && currentTag.size() == appDepth + 1 &&
+                            ("AppTitle".equals(name) || "ID".equals(name) || "IsHdrSupported".equals(name))) {
+                        currentFieldName = name;
+                        currentFieldText = new StringBuilder();
+                    }
+                    break;
                 }
-                currentTag.push(xpp.getName());
-                if (xpp.getName().equals("App")) {
-                    appList.addLast(new NvApp());
+                case (XmlPullParser.END_TAG): {
+                    if (currentFieldText != null && currentTag.size() == appDepth + 1) {
+                        String value = currentFieldText.toString();
+                        if ("AppTitle".equals(currentFieldName)) {
+                            if (currentFieldText.length() > 0) {
+                                currentApp.setAppName(value);
+                            }
+                        } else if ("ID".equals(currentFieldName)) {
+                            try {
+                                currentApp.setAppId(Integer.parseInt(value));
+                            } catch (NumberFormatException e) {
+                                throw new XmlPullParserException("Malformed app ID: " + value);
+                            }
+                        } else if ("IsHdrSupported".equals(currentFieldName)) {
+                            if (currentFieldText.length() > 0) {
+                                if ("1".equals(value)) {
+                                    currentApp.setHdrSupported(true);
+                                } else if ("0".equals(value)) {
+                                    currentApp.setHdrSupported(false);
+                                } else {
+                                    throw new XmlPullParserException("Malformed IsHdrSupported value: " + value);
+                                }
+                            }
+                        }
+                        currentFieldName = null;
+                        currentFieldText = null;
+                    }
+                    if (currentApp != null && currentTag.size() == appDepth) {
+                        if (!currentApp.isInitialized()) {
+                            throw new XmlPullParserException("Malformed XML: App missing ID");
+                        }
+                        if (currentApp.getAppName().trim().isEmpty()) {
+                            throw new XmlPullParserException("Malformed XML: App missing AppTitle");
+                        }
+                        currentApp = null;
+                        appDepth = -1;
+                    }
+                    String popped = currentTag.pop();
+                    if (currentTag.isEmpty() && "root".equals(popped)) {
+                        rootTerminated = true;
+                    }
+                    break;
                 }
-                break;
-            case (XmlPullParser.END_TAG):
-                currentTag.pop();
-                if (xpp.getName().equals("root")) {
-                    rootTerminated = true;
+                case (XmlPullParser.TEXT):
+                    if (currentFieldText != null && currentTag.size() == appDepth + 1) {
+                        currentFieldText.append(xpp.getText());
+                    }
+                    break;
                 }
-                break;
-            case (XmlPullParser.TEXT):
-                NvApp app = appList.getLast();
-                if (currentTag.peek().equals("AppTitle")) {
-                    app.setAppName(xpp.getText());
-                } else if (currentTag.peek().equals("ID")) {
-                    app.setAppId(xpp.getText());
-                } else if (currentTag.peek().equals("IsHdrSupported")) {
-                    app.setHdrSupported(xpp.getText().equals("1"));
-                }
-                break;
+                eventType = xpp.next();
             }
-            eventType = xpp.next();
+        } catch (RuntimeException e) {
+            throw new XmlPullParserException("Malformed XML: " + e.getMessage(), xpp, e);
         }
-        
+
         // Throw a malformed XML exception if we've not seen the root tag ended
         if (!rootTerminated) {
             throw new XmlPullParserException("Malformed XML: Root tag was not terminated");
         }
-        
-        // Ensure that all apps in the list are initialized
-        ListIterator<NvApp> i = appList.listIterator();
-        while (i.hasNext()) {
-            NvApp app = i.next();
-            
-            // Remove uninitialized apps
-            if (!app.isInitialized()) {
-                LimeLog.warning("GFE returned incomplete app: "+app.getAppId()+" "+app.getAppName());
-                i.remove();
-            }
-        }
-        
+
         return appList;
     }
     
@@ -1014,16 +1100,17 @@ public class NvHTTP {
     
     public int[] getServerAppVersionQuad(String serverInfo) throws XmlPullParserException, IOException {
         String serverVersion = getServerVersion(serverInfo);
-        if (serverVersion == null) {
-            throw new IllegalArgumentException("Missing server version field");
-        }
         String[] serverVersionSplit = serverVersion.split("\\.");
         if (serverVersionSplit.length != 4) {
-            throw new IllegalArgumentException("Malformed server version field: "+serverVersion);
+            throw new XmlPullParserException("Malformed server version field: " + serverVersion);
         }
         int[] ret = new int[serverVersionSplit.length];
         for (int i = 0; i < ret.length; i++) {
-            ret[i] = Integer.parseInt(serverVersionSplit[i]);
+            try {
+                ret[i] = Integer.parseInt(serverVersionSplit[i]);
+            } catch (NumberFormatException e) {
+                throw new XmlPullParserException("Malformed server version field: " + serverVersion);
+            }
         }
         return ret;
     }

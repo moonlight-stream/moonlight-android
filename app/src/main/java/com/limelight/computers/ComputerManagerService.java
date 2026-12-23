@@ -167,7 +167,7 @@ public class ComputerManagerService extends Service {
     };
 
     // Returns true if the details object was modified
-    private boolean runPoll(ComputerDetails details, boolean newPc, int offlineCount) throws InterruptedException {
+    private boolean runPoll(ComputerDetails details, int offlineCount) throws InterruptedException {
         if (!getLocalDatabaseReference()) {
             return false;
         }
@@ -180,7 +180,7 @@ public class ComputerManagerService extends Service {
         // Poll the machine
         try {
             if (!pollComputer(details)) {
-                if (!newPc && offlineCount < pollTriesBeforeOffline) {
+                if (offlineCount < pollTriesBeforeOffline) {
                     // Return without calling the listener
                     releaseLocalDatabaseReference();
                     return false;
@@ -201,39 +201,19 @@ public class ComputerManagerService extends Service {
 
             // Check if it's in the database because it could have been
             // removed after this was issued
-            if (!newPc && existingComputer == null) {
+            if (existingComputer == null) {
                 // It's gone
                 releaseLocalDatabaseReference();
                 return false;
             }
 
-            // If we already have an entry for this computer in the DB, we must
-            // combine the existing data with this new data (which may be partially available
-            // due to detecting the PC via mDNS) without the saved external address. If we
-            // write to the DB without doing this first, we can overwrite our existing data.
-            if (existingComputer != null) {
-                existingComputer.update(details);
-                dbManager.updateComputer(existingComputer);
-            }
-            else {
-                try {
-                    // If the active address is a site-local address (RFC 1918),
-                    // then use STUN to populate the external address field if
-                    // it's not set already.
-                    if (details.remoteAddress == null) {
-                        InetAddress addr = InetAddress.getByName(details.activeAddress.address);
-                        if (addr.isSiteLocalAddress()) {
-                            populateExternalAddress(details);
-                        }
-                    }
-                } catch (UnknownHostException ignored) {}
-
-                dbManager.updateComputer(details);
-            }
+            // Combine the existing DB entry with the newly polled data so we don't
+            // overwrite persisted fields that weren't present in this poll.
+            existingComputer.update(details);
+            dbManager.updateComputer(existingComputer);
         }
 
-        // Don't call the listener if this is a failed lookup of a new PC
-        if ((!newPc || details.state == ComputerDetails.State.ONLINE) && listener != null) {
+        if (listener != null) {
             listener.notifyComputerUpdated(details);
         }
 
@@ -252,7 +232,7 @@ public class ComputerManagerService extends Service {
                         // Only allow one request to the machine at a time
                         synchronized (tuple.networkLock) {
                             // Check if this poll has modified the details
-                            if (!runPoll(tuple.computer, false, offlineCount)) {
+                            if (!runPoll(tuple.computer, offlineCount)) {
                                 LimeLog.warning(tuple.computer.name + " is offline (try " + offlineCount + ")");
                                 offlineCount++;
                             } else {

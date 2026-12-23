@@ -153,6 +153,7 @@ public class ComputerManagerService extends Service {
     private final AtomicInteger dbRefCount = new AtomicInteger(0);
 
     private IdentityManager idManager;
+    private LimelightCryptoProvider cryptoProvider;
     private final LinkedList<PollingTuple> pollingTuples = new LinkedList<>();
     private ComputerManagerListener listener = null;
     private final AtomicInteger activePolls = new AtomicInteger(0);
@@ -643,7 +644,7 @@ public class ComputerManagerService extends Service {
             try {
                 NvHTTP http = new NvHTTP(fakeDetails.activeAddress, verifiedHttpsPort,
                         idManager.getUniqueId(), existingCert,
-                        PlatformBinding.getCryptoProvider(ComputerManagerService.this), isCaTrusted);
+                        cryptoProvider, isCaTrusted);
                 ComputerDetails httpsDetails = http.getComputerDetails(true);
                 if (isCaTrusted && httpsDetails.httpsPort != verifiedHttpsPort) {
                     LimeLog.warning("HTTPS serverinfo reported unexpected HttpsPort " + httpsDetails.httpsPort +
@@ -762,7 +763,7 @@ public class ComputerManagerService extends Service {
                     try {
                         NvHTTP http = new NvHTTP(fakeDetails.activeAddress, verifiedHttpsPort,
                                 idManager.getUniqueId(), existingCert,
-                                PlatformBinding.getCryptoProvider(ComputerManagerService.this), false);
+                                cryptoProvider, false);
                         ComputerDetails httpsDetails = http.getComputerDetails(true);
                         httpsDetails.activeAddress = fakeDetails.activeAddress;
                         httpsDetails.serverId = verifiedServerId;
@@ -830,8 +831,6 @@ public class ComputerManagerService extends Service {
 
     private ComputerDetails tryPollIp(ComputerDetails details, ComputerDetails.AddressTuple address) {
         try {
-            LimelightCryptoProvider cryptoProvider = PlatformBinding.getCryptoProvider(ComputerManagerService.this);
-
             if (details.uuid == null) {
                 // Initial discovery/add: fetch HTTP serverinfo to discover HttpsPort, then verify TLS identity
                 NvHTTP http = new NvHTTP(address, 0, idManager.getUniqueId(), null,
@@ -1090,6 +1089,7 @@ public class ComputerManagerService extends Service {
 
         // Lookup or generate this device's UID
         idManager = new IdentityManager(this);
+        cryptoProvider = PlatformBinding.getCryptoProvider(this);
 
         // Initialize the DB
         dbManager = new ComputerDatabaseManager(this);
@@ -1267,7 +1267,7 @@ public class ComputerManagerService extends Service {
 
                         try {
                             NvHTTP http = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer), computer.httpsPort, idManager.getUniqueId(),
-                                    computer.serverCert, PlatformBinding.getCryptoProvider(ComputerManagerService.this),
+                                    computer.serverCert, cryptoProvider,
                                     computer.isCaTrustedIdentity());
 
                             String appList;

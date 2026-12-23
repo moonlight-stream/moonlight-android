@@ -79,6 +79,7 @@ public class NvHTTP {
     public static final int SHORT_CONNECTION_TIMEOUT = 3000;
     public static final int LONG_CONNECTION_TIMEOUT = 5000;
     public static final int READ_TIMEOUT = 7000;
+    private static final int MAX_XML_DEPTH = 64;
 
     // Print URL and content to logcat on debug builds
     private static boolean verbose = BuildConfig.DEBUG;
@@ -414,33 +415,85 @@ public class NvHTTP {
         this.pm = new PairingManager(this, cryptoProvider);
     }
 
-    static String getXmlString(Reader r, String tagname, boolean throwIfMissing) throws XmlPullParserException, IOException {
+    private static XmlPullParser createXmlPullParser() throws XmlPullParserException {
         XmlPullParserFactory factory = XmlPullParserFactory.newInstance();
         factory.setNamespaceAware(true);
+        factory.setValidating(false);
         XmlPullParser xpp = factory.newPullParser();
+        if (xpp.getFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL)) {
+            xpp.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false);
+        }
+        return xpp;
+    }
 
-        xpp.setInput(r);
-        int eventType = xpp.getEventType();
-        Stack<String> currentTag = new Stack<String>();
-        
-        while (eventType != XmlPullParser.END_DOCUMENT) {
-            switch (eventType) {
-            case (XmlPullParser.START_TAG):
-                if (xpp.getName().equals("root")) {
-                    verifyResponseStatus(xpp);
+    static String getXmlString(Reader r, String tagname, boolean throwIfMissing) throws XmlPullParserException, IOException {
+        XmlPullParser xpp = createXmlPullParser();
+        Stack<String> currentTag = new Stack<>();
+        boolean sawRoot = false;
+        boolean rootTerminated = false;
+        String result = null;
+        boolean found = false;
+        int capturingDepth = -1;
+        StringBuilder tagText = null;
+
+        try {
+            xpp.setInput(r);
+            int eventType = xpp.getEventType();
+
+            while (eventType != XmlPullParser.END_DOCUMENT) {
+                switch (eventType) {
+                case (XmlPullParser.START_TAG): {
+                    String name = xpp.getName();
+                    if (currentTag.size() >= MAX_XML_DEPTH) {
+                        throw new XmlPullParserException("Malformed XML: Maximum nesting depth exceeded");
+                    }
+                    if (currentTag.isEmpty()) {
+                        if (sawRoot || !"root".equals(name)) {
+                            throw new XmlPullParserException("Malformed XML: Unexpected root element: " + name);
+                        }
+                        verifyResponseStatus(xpp);
+                        sawRoot = true;
+                    }
+                    currentTag.push(name);
+                    if (!found && capturingDepth == -1 && name.equals(tagname)) {
+                        capturingDepth = currentTag.size();
+                        tagText = new StringBuilder();
+                    }
+                    break;
                 }
-                currentTag.push(xpp.getName());
-                break;
-            case (XmlPullParser.END_TAG):
-                currentTag.pop();
-                break;
-            case (XmlPullParser.TEXT):
-                if (currentTag.peek().equals(tagname)) {
-                    return xpp.getText();
+                case (XmlPullParser.END_TAG): {
+                    if (capturingDepth == currentTag.size()) {
+                        if (tagText.length() > 0) {
+                            result = tagText.toString();
+                            found = true;
+                        }
+                        capturingDepth = -1;
+                        tagText = null;
+                    }
+                    String popped = currentTag.pop();
+                    if (currentTag.isEmpty() && "root".equals(popped)) {
+                        rootTerminated = true;
+                    }
+                    break;
                 }
-                break;
+                case (XmlPullParser.TEXT):
+                    if (capturingDepth == currentTag.size()) {
+                        tagText.append(xpp.getText());
+                    }
+                    break;
+                }
+                eventType = xpp.next();
             }
-            eventType = xpp.next();
+        } catch (RuntimeException e) {
+            throw new XmlPullParserException("Malformed XML: " + e.getMessage(), xpp, e);
+        }
+
+        if (!rootTerminated) {
+            throw new XmlPullParserException("Malformed XML: Root tag was not terminated");
+        }
+
+        if (found) {
+            return result;
         }
 
         if (throwIfMissing) {
@@ -458,12 +511,23 @@ public class NvHTTP {
         return getXmlString(new StringReader(str), tagname, throwIfMissing);
     }
     
-    private static void verifyResponseStatus(XmlPullParser xpp) throws HostHttpResponseException {
+    private static void verifyResponseStatus(XmlPullParser xpp) throws HostHttpResponseException, XmlPullParserException {
         // We use Long.parseLong() because in rare cases GFE can send back a status code of
         // 0xFFFFFFFF, which will cause Integer.parseInt() to throw a NumberFormatException due
         // to exceeding Integer.MAX_VALUE. We'll get the desired error code of -1 by just casting
         // the resulting long into an int.
-        int statusCode = (int)Long.parseLong(xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_code"));
+        String statusCodeStr = xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_code");
+        if (statusCodeStr == null) {
+            throw new XmlPullParserException("Missing status_code attribute in root element");
+        }
+
+        int statusCode;
+        try {
+            statusCode = (int) Long.parseLong(statusCodeStr);
+        } catch (NumberFormatException e) {
+            throw new XmlPullParserException("Malformed status_code attribute: " + statusCodeStr);
+        }
+
         if (statusCode != 200) {
             String statusMsg = xpp.getAttributeValue(XmlPullParser.NO_NAMESPACE, "status_message");
             if (statusCode == -1 && "Invalid".equals(statusMsg)) {

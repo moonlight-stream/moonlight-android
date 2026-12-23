@@ -12,6 +12,7 @@ import java.security.cert.X509Certificate;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -646,6 +647,11 @@ public class ComputerManagerService extends Service {
                         idManager.getUniqueId(), existingCert,
                         cryptoProvider, isCaTrusted);
                 ComputerDetails httpsDetails = http.getComputerDetails(true);
+                if (!Objects.equals(httpsDetails.legacyUniqueId, fakeDetails.legacyUniqueId)) {
+                    LimeLog.warning("HTTPS serverinfo uniqueid mismatch: " + httpsDetails.legacyUniqueId +
+                            " != " + fakeDetails.legacyUniqueId);
+                    return false;
+                }
                 if (isCaTrusted && httpsDetails.httpsPort != verifiedHttpsPort) {
                     LimeLog.warning("HTTPS serverinfo reported unexpected HttpsPort " + httpsDetails.httpsPort +
                             " for CA-trusted host " + fakeDetails.activeAddress + " (expected " + verifiedHttpsPort + ")");
@@ -765,6 +771,11 @@ public class ComputerManagerService extends Service {
                                 idManager.getUniqueId(), existingCert,
                                 cryptoProvider, false);
                         ComputerDetails httpsDetails = http.getComputerDetails(true);
+                        if (!Objects.equals(httpsDetails.legacyUniqueId, fakeDetails.legacyUniqueId)) {
+                            LimeLog.warning("HTTPS serverinfo uniqueid mismatch: " + httpsDetails.legacyUniqueId +
+                                    " != " + fakeDetails.legacyUniqueId);
+                            return false;
+                        }
                         httpsDetails.activeAddress = fakeDetails.activeAddress;
                         httpsDetails.serverId = verifiedServerId;
                         fakeDetails.update(httpsDetails);

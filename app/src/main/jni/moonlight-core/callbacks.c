@@ -105,6 +105,24 @@ static bool HandleNativeThreadException(JNIEnv* env) {
     return true;
 }
 
+static void CallStaticVoidPreservingException(JNIEnv* env, jmethodID method) {
+    jthrowable pending = (*env)->ExceptionOccurred(env);
+    if (pending != NULL) {
+        (*env)->ExceptionClear(env);
+    }
+
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, method);
+
+    if (pending != NULL) {
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionDescribe(env);
+            (*env)->ExceptionClear(env);
+        }
+        (*env)->Throw(env, pending);
+        (*env)->DeleteLocalRef(env, pending);
+    }
+}
+
 void BridgeClLogMessage(const char* format, ...);
 
 JNIEXPORT void JNICALL
@@ -139,13 +157,14 @@ int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* 
     JNIEnv* env = GetThreadEnv();
     int err;
 
-    if (env == NULL) {
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
         return -1;
     }
 
     err = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeDrSetupMethod, videoFormat, width, height, redrawRate);
     if ((*env)->ExceptionCheck(env)) {
-        // This is called on a Java thread, so it's safe to return
+        // Leave the exception pending; subsequent Java-thread callbacks guard against it
+        // or preserve it across teardown until returning to Java.
         return -1;
     }
     else if (err != 0) {
@@ -161,7 +180,7 @@ int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* 
 void BridgeDrStart(void) {
     JNIEnv* env = GetThreadEnv();
 
-    if (env == NULL) {
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
         return;
     }
 
@@ -175,7 +194,7 @@ void BridgeDrStop(void) {
         return;
     }
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeDrStopMethod);
+    CallStaticVoidPreservingException(env, BridgeDrStopMethod);
 }
 
 void BridgeDrCleanup(void) {
@@ -187,7 +206,7 @@ void BridgeDrCleanup(void) {
 
     (*env)->DeleteGlobalRef(env, DecodedFrameBuffer);
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeDrCleanupMethod);
+    CallStaticVoidPreservingException(env, BridgeDrCleanupMethod);
 }
 
 int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
@@ -251,13 +270,14 @@ int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusCon
     JNIEnv* env = GetThreadEnv();
     int err;
 
-    if (env == NULL) {
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
         return -1;
     }
 
     err = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeArInitMethod, audioConfiguration, opusConfig->sampleRate, opusConfig->samplesPerFrame);
     if ((*env)->ExceptionCheck(env)) {
-        // This is called on a Java thread, so it's safe to return
+        // Leave the exception pending; subsequent Java-thread callbacks guard against it
+        // or preserve it across teardown until returning to Java.
         err = -1;
     }
     if (err == 0) {
@@ -269,7 +289,7 @@ int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusCon
                                                   opusConfig->mapping,
                                                   &err);
         if (Decoder == NULL) {
-            (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArCleanupMethod);
+            CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
             return -1;
         }
 
@@ -283,7 +303,7 @@ int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusCon
 void BridgeArStart(void) {
     JNIEnv* env = GetThreadEnv();
 
-    if (env == NULL) {
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
         return;
     }
 
@@ -297,7 +317,7 @@ void BridgeArStop(void) {
         return;
     }
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArStopMethod);
+    CallStaticVoidPreservingException(env, BridgeArStopMethod);
 }
 
 void BridgeArCleanup() {
@@ -311,7 +331,7 @@ void BridgeArCleanup() {
 
     (*env)->DeleteGlobalRef(env, DecodedAudioBuffer);
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeArCleanupMethod);
+    CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
 }
 
 void BridgeArDecodeAndPlaySample(char* sampleData, int sampleLength) {
@@ -345,7 +365,7 @@ void BridgeArDecodeAndPlaySample(char* sampleData, int sampleLength) {
 void BridgeClStageStarting(int stage) {
     JNIEnv* env = GetThreadEnv();
 
-    if (env == NULL) {
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
         return;
     }
 
@@ -355,7 +375,7 @@ void BridgeClStageStarting(int stage) {
 void BridgeClStageComplete(int stage) {
     JNIEnv* env = GetThreadEnv();
 
-    if (env == NULL) {
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
         return;
     }
 
@@ -365,7 +385,7 @@ void BridgeClStageComplete(int stage) {
 void BridgeClStageFailed(int stage, int errorCode) {
     JNIEnv* env = GetThreadEnv();
 
-    if (env == NULL) {
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
         return;
     }
 
@@ -375,7 +395,7 @@ void BridgeClStageFailed(int stage, int errorCode) {
 void BridgeClConnectionStarted(void) {
     JNIEnv* env = GetThreadEnv();
 
-    if (env == NULL) {
+    if (env == NULL || (*env)->ExceptionCheck(env)) {
         return;
     }
 

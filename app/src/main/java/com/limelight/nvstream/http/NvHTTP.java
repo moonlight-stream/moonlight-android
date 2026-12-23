@@ -79,6 +79,7 @@ public class NvHTTP {
     public static final int LONG_CONNECTION_TIMEOUT = 5000;
     public static final int READ_TIMEOUT = 7000;
     private static final int MAX_HTTP_RESPONSE_BYTES = 16 * 1024 * 1024;
+    private static final int MAX_SERVERINFO_RESPONSE_BYTES = 256 * 1024;
     private static final int MAX_XML_DEPTH = 64;
 
     // Print URL and content to logcat on debug builds
@@ -766,7 +767,7 @@ public class NvHTTP {
 
         boolean isServerInfo = "/serverinfo".equals(path) || "serverinfo".equals(path);
         try (ResponseBody resp = openHttpConnection(client, completeUrl, postBody, contentType)) {
-            byte[] respBytes = readResponseBodyBytes(resp, MAX_HTTP_RESPONSE_BYTES);
+            byte[] respBytes = readResponseBodyBytes(resp, isServerInfo ? MAX_SERVERINFO_RESPONSE_BYTES : MAX_HTTP_RESPONSE_BYTES);
 
             if (verbose && !isServerInfo) {
                 LimeLog.info(completeUrl + " -> " + new String(respBytes, StandardCharsets.UTF_8));
@@ -789,7 +790,7 @@ public class NvHTTP {
 
     private String openHttpConnectionToString(OkHttpClient client, HttpUrl baseUrl, String path, String query) throws IOException {
         try (ResponseBody resp = openHttpConnection(client, baseUrl, path, query)) {
-            String respString = readResponseBodyString(resp, MAX_HTTP_RESPONSE_BYTES);
+            String respString = readResponseBodyString(resp, path.equals("serverinfo") ? MAX_SERVERINFO_RESPONSE_BYTES : MAX_HTTP_RESPONSE_BYTES);
 
             if (verbose && !path.equals("serverinfo")) {
                 LimeLog.info(getCompleteUrl(baseUrl, path, query)+" -> "+respString);

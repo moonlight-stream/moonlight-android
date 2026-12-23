@@ -465,7 +465,7 @@ void BridgeClRumble(unsigned short controllerNumber, unsigned short lowFreqMotor
     // The seemingly redundant short casts are required in order to convert the unsigned short to a signed short.
     // If we leave it as an unsigned short, CheckJNI will fail when the value exceeds 32767. The cast itself is
     // fine because the Java code treats the value as unsigned even though it's stored in a signed type.
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClRumbleMethod, controllerNumber, (short)lowFreqMotor, (short)highFreqMotor);
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClRumbleMethod, (jshort)controllerNumber, (jshort)lowFreqMotor, (jshort)highFreqMotor);
     HandleNativeThreadException(env);
 }
 
@@ -500,7 +500,7 @@ void BridgeClSetHdrMode(bool enabled) {
         (*env)->SetByteArrayRegion(env, hdrMetadataByteArray, 0, sizeof(SS_HDR_METADATA), (jbyte*)&hdrMetadata);
     }
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetHdrModeMethod, enabled, hdrMetadataByteArray);
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetHdrModeMethod, (jboolean)(enabled ? JNI_TRUE : JNI_FALSE), hdrMetadataByteArray);
     if (hdrMetadataByteArray != NULL) {
         (*env)->DeleteLocalRef(env, hdrMetadataByteArray);
     }
@@ -517,7 +517,7 @@ void BridgeClRumbleTriggers(unsigned short controllerNumber, unsigned short left
     // The seemingly redundant short casts are required in order to convert the unsigned short to a signed short.
     // If we leave it as an unsigned short, CheckJNI will fail when the value exceeds 32767. The cast itself is
     // fine because the Java code treats the value as unsigned even though it's stored in a signed type.
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClRumbleTriggersMethod, controllerNumber, (short)leftTrigger, (short)rightTrigger);
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClRumbleTriggersMethod, (jshort)controllerNumber, (jshort)leftTrigger, (jshort)rightTrigger);
     HandleNativeThreadException(env);
 }
 
@@ -528,7 +528,7 @@ void BridgeClSetMotionEventState(uint16_t controllerNumber, uint8_t motionType, 
         return;
     }
 
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetMotionEventStateMethod, controllerNumber, motionType, reportRateHz);
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetMotionEventStateMethod, (jshort)controllerNumber, (jbyte)motionType, (jshort)reportRateHz);
     HandleNativeThreadException(env);
 }
 
@@ -540,7 +540,7 @@ void BridgeClSetControllerLED(uint16_t controllerNumber, uint8_t r, uint8_t g, u
     }
 
     // These jbyte casts are necessary to satisfy CheckJNI
-    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetControllerLEDMethod, controllerNumber, (jbyte)r, (jbyte)g, (jbyte)b);
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetControllerLEDMethod, (jshort)controllerNumber, (jbyte)r, (jbyte)g, (jbyte)b);
     HandleNativeThreadException(env);
 }
 

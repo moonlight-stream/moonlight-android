@@ -22,6 +22,11 @@ public abstract class MdnsDiscoveryAgent {
     public abstract void stopDiscovery();
 
     protected void reportNewComputer(String name, int port, Inet4Address[] v4Addrs, Inet6Address[] v6Addrs) {
+        if (port <= 0 || port > 65535) {
+            LimeLog.warning("mDNS: Ignoring " + name + " with invalid port: " + port);
+            return;
+        }
+
         LimeLog.info("mDNS: "+name+" has "+v4Addrs.length+" IPv4 addresses");
         LimeLog.info("mDNS: "+name+" has "+v6Addrs.length+" IPv6 addresses");
 
@@ -29,12 +34,14 @@ public abstract class MdnsDiscoveryAgent {
 
         // Add a computer object for each IPv4 address reported by the PC
         for (Inet4Address v4Addr : v4Addrs) {
+            MdnsComputer computer = new MdnsComputer(name, v4Addr, v6GlobalAddr, port);
+            boolean added;
             synchronized (computers) {
-                MdnsComputer computer = new MdnsComputer(name, v4Addr, v6GlobalAddr, port);
-                if (computers.add(computer)) {
-                    // This was a new entry
-                    listener.notifyComputerAdded(computer);
-                }
+                added = computers.add(computer);
+            }
+            if (added) {
+                // This was a new entry
+                listener.notifyComputerAdded(computer);
             }
         }
 
@@ -44,7 +51,11 @@ public abstract class MdnsDiscoveryAgent {
 
             if (v6LocalAddr != null || v6GlobalAddr != null) {
                 MdnsComputer computer = new MdnsComputer(name, v6LocalAddr, v6GlobalAddr, port);
-                if (computers.add(computer)) {
+                boolean added;
+                synchronized (computers) {
+                    added = computers.add(computer);
+                }
+                if (added) {
                     // This was a new entry
                     listener.notifyComputerAdded(computer);
                 }

@@ -97,12 +97,25 @@ public class NsdManagerDiscoveryAgent extends MdnsDiscoveryAgent {
                         return;
                     }
 
-                    LimeLog.info("NSD: Machine appeared: " + nsdServiceInfo.getServiceName());
+                    final String serviceName = nsdServiceInfo.getServiceName();
+                    if (serviceName == null || serviceName.isEmpty()) {
+                        return;
+                    }
+                    if (serviceCallbacks.containsKey(serviceName)) {
+                        return;
+                    }
+
+                    LimeLog.info("NSD: Machine appeared: " + serviceName);
 
                     NsdManager.ServiceInfoCallback serviceInfoCallback = new NsdManager.ServiceInfoCallback() {
                         @Override
                         public void onServiceInfoCallbackRegistrationFailed(int errorCode) {
                             LimeLog.severe("NSD: Service info callback registration failed: " + errorCode);
+                            synchronized (listenerLock) {
+                                if (serviceCallbacks.get(serviceName) == this) {
+                                    serviceCallbacks.remove(serviceName);
+                                }
+                            }
                             listener.notifyDiscoveryFailure(new RuntimeException("onServiceInfoCallbackRegistrationFailed(): " + errorCode));
                         }
 
@@ -141,7 +154,11 @@ public class NsdManagerDiscoveryAgent extends MdnsDiscoveryAgent {
 
                     NsdManager.ServiceInfoCallback serviceInfoCallback = serviceCallbacks.remove(nsdServiceInfo.getServiceName());
                     if (serviceInfoCallback != null) {
-                        nsdManager.unregisterServiceInfoCallback(serviceInfoCallback);
+                        try {
+                            nsdManager.unregisterServiceInfoCallback(serviceInfoCallback);
+                        } catch (IllegalArgumentException e) {
+                            LimeLog.warning("NSD: Service info callback already unregistered for " + nsdServiceInfo.getServiceName());
+                        }
                     }
                 }
             }
@@ -186,7 +203,11 @@ public class NsdManagerDiscoveryAgent extends MdnsDiscoveryAgent {
 
             // Unregister all service info callbacks
             for (NsdManager.ServiceInfoCallback callback : serviceCallbacks.values()) {
-                nsdManager.unregisterServiceInfoCallback(callback);
+                try {
+                    nsdManager.unregisterServiceInfoCallback(callback);
+                } catch (IllegalArgumentException e) {
+                    LimeLog.warning("NSD: Service info callback already unregistered: " + e.getMessage());
+                }
             }
             serviceCallbacks.clear();
         }

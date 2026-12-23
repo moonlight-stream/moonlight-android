@@ -655,26 +655,59 @@ cleanup:
 
 JNIEXPORT jobject JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_fetchServerIdentity(JNIEnv *env, jclass clazz,
-                                                             jstring address, jint httpsPort, jint timeoutMs) {
+                                                             jstring address, jint httpsPort, jint timeoutMs,
+                                                             jstring clientCertPem, jstring clientKeyPem) {
     const char* addressStr = NULL;
+    const char* clientCertPemStr = NULL;
+    const char* clientKeyPemStr = NULL;
     PSERVER_IDENTITY identity = NULL;
     int status = LI_SID_FAILED;
 
-    if (address == NULL || httpsPort <= 0 || httpsPort > UINT16_MAX) {
+    if (address == NULL || httpsPort <= 0 || httpsPort > UINT16_MAX ||
+        clientCertPem == NULL || clientKeyPem == NULL) {
         return createServerIdentityResult(env, LI_SID_FAILED, NULL);
     }
 
     addressStr = (*env)->GetStringUTFChars(env, address, NULL);
     if (addressStr == NULL) {
-        return NULL;
+        goto cleanup;
+    }
+    clientCertPemStr = (*env)->GetStringUTFChars(env, clientCertPem, NULL);
+    if (clientCertPemStr == NULL) {
+        goto cleanup;
+    }
+    clientKeyPemStr = (*env)->GetStringUTFChars(env, clientKeyPem, NULL);
+    if (clientKeyPemStr == NULL) {
+        goto cleanup;
     }
 
-    status = LiFetchServerIdentity(addressStr,
-                                   (uint16_t)httpsPort,
-                                   timeoutMs > 0 ? (uint32_t)timeoutMs : 0,
-                                   &identity);
+    SERVER_IDENTITY_CONFIG config = {
+        .address = addressStr,
+        .httpsPort = (uint16_t)httpsPort,
+        .timeoutMs = timeoutMs > 0 ? (uint32_t)timeoutMs : 0,
+        .clientCertPem = clientCertPemStr,
+        .clientKeyPem = clientKeyPemStr,
+    };
 
-    (*env)->ReleaseStringUTFChars(env, address, addressStr);
+    status = LiFetchServerIdentity(&config, &identity);
+
+cleanup:
+    if (clientKeyPemStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, clientKeyPem, clientKeyPemStr);
+    }
+    if (clientCertPemStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, clientCertPem, clientCertPemStr);
+    }
+    if (addressStr != NULL) {
+        (*env)->ReleaseStringUTFChars(env, address, addressStr);
+    }
+
+    if ((*env)->ExceptionCheck(env)) {
+        if (identity != NULL) {
+            LiFreeServerIdentity(identity);
+        }
+        return NULL;
+    }
 
     return createServerIdentityResult(env, status, identity);
 }

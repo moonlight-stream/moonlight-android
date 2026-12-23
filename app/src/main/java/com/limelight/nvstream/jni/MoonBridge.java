@@ -507,7 +507,8 @@ public class MoonBridge {
     public static native ClientKeyPair generateClientKeyPair(String algorithm, String parameter,
                                                               String commonName, int validityDays);
 
-    public static native ServerIdentityResult fetchServerIdentity(String address, int httpsPort, int timeoutMs);
+    public static native ServerIdentityResult fetchServerIdentity(String address, int httpsPort, int timeoutMs,
+                                                                  String clientCertPem, String clientKeyPem);
 
     public static native ServerIdentityResult computeServerIdentityFromCert(String certChainPem, String address, int httpsPort);
 

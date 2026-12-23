@@ -6,6 +6,7 @@ import java.io.StringReader;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
 import java.util.HashSet;
@@ -20,6 +21,7 @@ import com.limelight.binding.PlatformBinding;
 import com.limelight.discovery.DiscoveryService;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.http.ComputerDetails;
+import com.limelight.nvstream.http.LimelightCryptoProvider;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
@@ -89,10 +91,23 @@ public class ComputerManagerService extends Service {
         }
     }
 
-    private static VerifiedServerIdentity fetchVerifiedServerIdentity(ComputerDetails.AddressTuple address,
+    private static VerifiedServerIdentity fetchVerifiedServerIdentity(LimelightCryptoProvider cryptoProvider,
+                                                                      ComputerDetails.AddressTuple address,
                                                                       int httpsPort,
                                                                       int timeoutMs) {
-        MoonBridge.ServerIdentityResult id = MoonBridge.fetchServerIdentity(address.address, httpsPort, timeoutMs);
+        byte[] pemCertBytes = cryptoProvider.getPemEncodedClientCertificate();
+        byte[] pemKeyBytes = cryptoProvider.getPemEncodedClientPrivateKey();
+        if (pemCertBytes == null || pemKeyBytes == null) {
+            LimeLog.severe("Missing client certificate or private key for server identity verification");
+            return new VerifiedServerIdentity(null, false, MoonBridge.LI_SID_FAILED);
+        }
+
+        MoonBridge.ServerIdentityResult id = MoonBridge.fetchServerIdentity(
+                address.address,
+                httpsPort,
+                timeoutMs,
+                new String(pemCertBytes, StandardCharsets.UTF_8),
+                new String(pemKeyBytes, StandardCharsets.UTF_8));
         if (id == null) {
             return new VerifiedServerIdentity(null, false, MoonBridge.LI_SID_FAILED);
         }
@@ -814,15 +829,17 @@ public class ComputerManagerService extends Service {
 
     private ComputerDetails tryPollIp(ComputerDetails details, ComputerDetails.AddressTuple address) {
         try {
+            LimelightCryptoProvider cryptoProvider = PlatformBinding.getCryptoProvider(ComputerManagerService.this);
+
             if (details.uuid == null) {
                 // Initial discovery/add: fetch HTTP serverinfo to discover HttpsPort, then verify TLS identity
                 NvHTTP http = new NvHTTP(address, 0, idManager.getUniqueId(), null,
-                        PlatformBinding.getCryptoProvider(ComputerManagerService.this), false);
+                        cryptoProvider, false);
 
                 ComputerDetails newDetails = http.getComputerDetails(false);
 
                 VerifiedServerIdentity verified = fetchVerifiedServerIdentity(
-                        address, newDetails.httpsPort, IDENTITY_ADD_TIMEOUT_MS);
+                        cryptoProvider, address, newDetails.httpsPort, IDENTITY_ADD_TIMEOUT_MS);
                 if (!verified.valid) {
                     LimeLog.warning("Failed to verify server identity for " + address +
                             " HTTPS port " + newDetails.httpsPort + " (status " + verified.status + ")");
@@ -839,7 +856,7 @@ public class ComputerManagerService extends Service {
                     ? details.httpsPort : 0;
 
             NvHTTP http = new NvHTTP(address, httpsPort, idManager.getUniqueId(), details.serverCert,
-                    PlatformBinding.getCryptoProvider(ComputerManagerService.this), isCaTrusted);
+                    cryptoProvider, isCaTrusted);
 
             // If this PC is currently online at this address, extend the timeouts to allow more time for the PC to respond.
             boolean isLikelyOnline = details.state == ComputerDetails.State.ONLINE && address.equals(details.activeAddress);
@@ -855,7 +872,7 @@ public class ComputerManagerService extends Service {
 
                 int verifiedHttpsPort = newDetails.httpsPort;
                 VerifiedServerIdentity verified = fetchVerifiedServerIdentity(
-                        address, verifiedHttpsPort, IDENTITY_POLL_TIMEOUT_MS);
+                        cryptoProvider, address, verifiedHttpsPort, IDENTITY_POLL_TIMEOUT_MS);
                 if (!verified.valid) {
                     return null;
                 }
@@ -898,7 +915,7 @@ public class ComputerManagerService extends Service {
                     // For CA-trusted hosts, verify the CA identity whenever we rediscovered the HTTPS port
                     // (startup, offline->online, or switching addresses).
                     VerifiedServerIdentity verified = fetchVerifiedServerIdentity(
-                            address, newDetails.httpsPort, IDENTITY_POLL_TIMEOUT_MS);
+                            cryptoProvider, address, newDetails.httpsPort, IDENTITY_POLL_TIMEOUT_MS);
                     if (!verified.valid || !verified.serverId.equals(details.serverId)) {
                         LimeLog.info("Found unexpected PC " + newDetails.name + " looking for " + details.name);
                         return null;
@@ -916,7 +933,7 @@ public class ComputerManagerService extends Service {
             else if (details.serverCert == null) {
                 // Unpaired self-signed host: prove private-key possession matches our stored SPKI serverId
                 VerifiedServerIdentity verified = fetchVerifiedServerIdentity(
-                        address, newDetails.httpsPort, IDENTITY_POLL_TIMEOUT_MS);
+                        cryptoProvider, address, newDetails.httpsPort, IDENTITY_POLL_TIMEOUT_MS);
                 if (!verified.valid || !verified.serverId.equals(details.serverId)) {
                     LimeLog.info("Found unexpected PC " + newDetails.name + " looking for " + details.name);
                     return null;

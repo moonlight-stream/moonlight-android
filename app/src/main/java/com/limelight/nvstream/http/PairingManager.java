@@ -80,6 +80,9 @@ public class PairingManager {
             httpsPort = http.getHttpsPort();
             if (httpsPort == 0 && serverInfo != null) {
                 httpsPort = http.getHttpsPort(serverInfo);
+                if (httpsPort != 0) {
+                    http.setHttpsPort(httpsPort);
+                }
             }
             if (httpsPort == 0) {
                 httpsPort = http.getHttpsUrl(true).port();

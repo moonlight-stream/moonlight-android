@@ -108,6 +108,10 @@ public class NvHTTP {
         return httpsPort;
     }
 
+    public void setHttpsPort(int httpsPort) {
+        this.httpsPort = httpsPort;
+    }
+
     public ComputerDetails.AddressTuple getAddress() {
         return address;
     }

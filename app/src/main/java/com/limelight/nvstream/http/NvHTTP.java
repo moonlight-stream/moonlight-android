@@ -4,10 +4,10 @@ import android.net.http.X509TrustManagerExtensions;
 import android.os.Build;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
 import java.net.Inet4Address;
@@ -78,6 +78,7 @@ public class NvHTTP {
     public static final int SHORT_CONNECTION_TIMEOUT = 3000;
     public static final int LONG_CONNECTION_TIMEOUT = 5000;
     public static final int READ_TIMEOUT = 7000;
+    private static final int MAX_HTTP_RESPONSE_BYTES = 16 * 1024 * 1024;
     private static final int MAX_XML_DEPTH = 64;
 
     // Print URL and content to logcat on debug builds
@@ -660,6 +661,36 @@ public class NvHTTP {
                 .build();
     }
 
+    private static byte[] readResponseBodyBytes(ResponseBody body, int maxBytes) throws IOException {
+        long contentLength = body.contentLength();
+        if (contentLength > maxBytes) {
+            throw new IOException("HTTP response body too large: " + contentLength);
+        }
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream(
+                contentLength > 0 ? (int) Math.min(contentLength, 64 * 1024) : 4096);
+        byte[] buffer = new byte[8192];
+        int total = 0;
+        try (InputStream in = body.byteStream()) {
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                total += read;
+                if (total > maxBytes) {
+                    throw new IOException("HTTP response body exceeded maximum size");
+                }
+                out.write(buffer, 0, read);
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private static String readResponseBodyString(ResponseBody body, int maxBytes) throws IOException {
+        byte[] bytes = readResponseBodyBytes(body, maxBytes);
+        try (ResponseBody boundedBody = ResponseBody.create(bytes, body.contentType())) {
+            return boundedBody.string();
+        }
+    }
+
     private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl baseUrl, String path) throws IOException {
         return openHttpConnection(client, baseUrl, path, null);
     }
@@ -735,7 +766,7 @@ public class NvHTTP {
 
         boolean isServerInfo = "/serverinfo".equals(path) || "serverinfo".equals(path);
         try (ResponseBody resp = openHttpConnection(client, completeUrl, postBody, contentType)) {
-            byte[] respBytes = resp.bytes();
+            byte[] respBytes = readResponseBodyBytes(resp, MAX_HTTP_RESPONSE_BYTES);
 
             if (verbose && !isServerInfo) {
                 LimeLog.info(completeUrl + " -> " + new String(respBytes, StandardCharsets.UTF_8));
@@ -757,10 +788,8 @@ public class NvHTTP {
     }
 
     private String openHttpConnectionToString(OkHttpClient client, HttpUrl baseUrl, String path, String query) throws IOException {
-        try {
-            ResponseBody resp = openHttpConnection(client, baseUrl, path, query);
-            String respString = resp.string();
-            resp.close();
+        try (ResponseBody resp = openHttpConnection(client, baseUrl, path, query)) {
+            String respString = readResponseBodyString(resp, MAX_HTTP_RESPONSE_BYTES);
 
             if (verbose && !path.equals("serverinfo")) {
                 LimeLog.info(getCompleteUrl(baseUrl, path, query)+" -> "+respString);
@@ -1080,7 +1109,7 @@ public class NvHTTP {
         }
         else {
             try (final ResponseBody resp = openHttpConnection(httpClientLongConnectTimeout, getHttpsUrl(true), "applist")) {
-                return getAppListByReader(new InputStreamReader(resp.byteStream()));
+                return getAppListByReader(new StringReader(readResponseBodyString(resp, MAX_HTTP_RESPONSE_BYTES)));
             }
         }
     }

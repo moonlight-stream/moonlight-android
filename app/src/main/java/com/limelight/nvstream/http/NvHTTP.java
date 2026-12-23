@@ -100,6 +100,16 @@ public class NvHTTP {
     private X509Certificate serverCert;
     private boolean preferHttps;
 
+    private static class ServerInfoResponse {
+        final String xml;
+        final boolean overHttps;
+
+        ServerInfoResponse(String xml, boolean overHttps) {
+            this.xml = xml;
+            this.overHttps = overHttps;
+        }
+    }
+
     public void setServerCert(X509Certificate serverCert) {
         this.serverCert = serverCert;
     }
@@ -545,7 +555,7 @@ public class NvHTTP {
         }
     }
     
-    public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
+    private ServerInfoResponse getServerInfoResponse(boolean likelyOnline) throws IOException, XmlPullParserException {
         String resp;
 
         // If we believe the PC is online, give it a little extra time to respond
@@ -569,14 +579,14 @@ public class NvHTTP {
             catch (HostHttpResponseException e) {
                 if (e.getErrorCode() == 401) {
                     // Client is not paired (TLS succeeded, HTTP returned 401), fallback to HTTP
-                    return openHttpConnectionToString(client, baseUrlHttp, "serverinfo");
+                    return new ServerInfoResponse(openHttpConnectionToString(client, baseUrlHttp, "serverinfo"), false);
                 }
 
                 // If it's not an auth error, throw it
                 throw e;
             }
 
-            return resp;
+            return new ServerInfoResponse(resp, true);
         }
         else {
             // No pinned cert and not CA-trusted, so use HTTP
@@ -584,8 +594,12 @@ public class NvHTTP {
             if (httpsPort == 0) {
                 httpsPort = getHttpsPort(resp);
             }
-            return resp;
+            return new ServerInfoResponse(resp, false);
         }
+    }
+
+    public String getServerInfo(boolean likelyOnline) throws IOException, XmlPullParserException {
+        return getServerInfoResponse(likelyOnline).xml;
     }
 
     private static ComputerDetails.AddressTuple makeTuple(String address, int port) {
@@ -636,7 +650,12 @@ public class NvHTTP {
     }
     
     public ComputerDetails getComputerDetails(boolean likelyOnline) throws IOException, XmlPullParserException {
-        return getComputerDetails(getServerInfo(likelyOnline));
+        ServerInfoResponse resp = getServerInfoResponse(likelyOnline);
+        ComputerDetails details = getComputerDetails(resp.xml);
+        if (!resp.overHttps) {
+            details.pairState = PairState.NOT_PAIRED;
+        }
+        return details;
     }
 
     // This hack is Android-specific but we do it on all platforms
@@ -813,7 +832,9 @@ public class NvHTTP {
     }
 
     public PairingManager.PairState getPairState() throws IOException, XmlPullParserException {
-        return getPairState(getServerInfo(true));
+        ServerInfoResponse resp = getServerInfoResponse(true);
+        PairState pairState = getPairState(resp.xml);
+        return resp.overHttps ? pairState : PairState.NOT_PAIRED;
     }
 
     public PairingManager.PairState getPairState(String serverInfo) throws IOException, XmlPullParserException {

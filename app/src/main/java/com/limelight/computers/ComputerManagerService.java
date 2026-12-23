@@ -791,9 +791,6 @@ public class ComputerManagerService extends Service {
             return;
         }
 
-        // Remove it from the database
-        dbManager.deleteComputer(computer);
-
         synchronized (pollingTuples) {
             // Remove the computer from the computer list
             for (PollingTuple tuple : pollingTuples) {
@@ -807,6 +804,10 @@ public class ComputerManagerService extends Service {
                     break;
                 }
             }
+
+            // Remove it from the database while holding pollingTuples so a concurrent
+            // addComputerBlocking() commit cannot re-insert the row before removal.
+            dbManager.deleteComputer(computer);
         }
 
         releaseLocalDatabaseReference();

@@ -172,7 +172,17 @@ int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* 
     }
 
     // Use a 32K frame buffer that will increase if needed
-    DecodedFrameBuffer = (*env)->NewGlobalRef(env, (*env)->NewByteArray(env, 32768));
+    jbyteArray localBuf = (*env)->NewByteArray(env, 32768);
+    if (localBuf == NULL) {
+        CallStaticVoidPreservingException(env, BridgeDrCleanupMethod);
+        return -1;
+    }
+    DecodedFrameBuffer = (*env)->NewGlobalRef(env, localBuf);
+    (*env)->DeleteLocalRef(env, localBuf);
+    if (DecodedFrameBuffer == NULL) {
+        CallStaticVoidPreservingException(env, BridgeDrCleanupMethod);
+        return -1;
+    }
 
     return 0;
 }
@@ -205,6 +215,7 @@ void BridgeDrCleanup(void) {
     }
 
     (*env)->DeleteGlobalRef(env, DecodedFrameBuffer);
+    DecodedFrameBuffer = NULL;
 
     CallStaticVoidPreservingException(env, BridgeDrCleanupMethod);
 }
@@ -219,8 +230,19 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
 
     // Increase the size of our frame data buffer if our frame won't fit
     if ((*env)->GetArrayLength(env, DecodedFrameBuffer) < decodeUnit->fullLength) {
+        jbyteArray newLocalBuf = (*env)->NewByteArray(env, decodeUnit->fullLength);
+        if (newLocalBuf == NULL) {
+            HandleNativeThreadException(env);
+            return DR_OK;
+        }
+        jbyteArray newGlobalBuf = (*env)->NewGlobalRef(env, newLocalBuf);
+        (*env)->DeleteLocalRef(env, newLocalBuf);
+        if (newGlobalBuf == NULL) {
+            HandleNativeThreadException(env);
+            return DR_OK;
+        }
         (*env)->DeleteGlobalRef(env, DecodedFrameBuffer);
-        DecodedFrameBuffer = (*env)->NewGlobalRef(env, (*env)->NewByteArray(env, decodeUnit->fullLength));
+        DecodedFrameBuffer = newGlobalBuf;
     }
 
     PLENTRY currentEntry;
@@ -294,7 +316,21 @@ int BridgeArInit(int audioConfiguration, POPUS_MULTISTREAM_CONFIGURATION opusCon
         }
 
         // We know ahead of time what the buffer size will be for decoded audio, so pre-allocate it
-        DecodedAudioBuffer = (*env)->NewGlobalRef(env, (*env)->NewShortArray(env, opusConfig->channelCount * opusConfig->samplesPerFrame));
+        jshortArray localBuf = (*env)->NewShortArray(env, opusConfig->channelCount * opusConfig->samplesPerFrame);
+        if (localBuf == NULL) {
+            opus_multistream_decoder_destroy(Decoder);
+            Decoder = NULL;
+            CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
+            return -1;
+        }
+        DecodedAudioBuffer = (*env)->NewGlobalRef(env, localBuf);
+        (*env)->DeleteLocalRef(env, localBuf);
+        if (DecodedAudioBuffer == NULL) {
+            opus_multistream_decoder_destroy(Decoder);
+            Decoder = NULL;
+            CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
+            return -1;
+        }
     }
 
     return err;
@@ -324,12 +360,14 @@ void BridgeArCleanup() {
     JNIEnv* env = GetThreadEnv();
 
     opus_multistream_decoder_destroy(Decoder);
+    Decoder = NULL;
 
     if (env == NULL) {
         return;
     }
 
     (*env)->DeleteGlobalRef(env, DecodedAudioBuffer);
+    DecodedAudioBuffer = NULL;
 
     CallStaticVoidPreservingException(env, BridgeArCleanupMethod);
 }
@@ -342,6 +380,10 @@ void BridgeArDecodeAndPlaySample(char* sampleData, int sampleLength) {
     }
 
     jshort* decodedData = (*env)->GetPrimitiveArrayCritical(env, DecodedAudioBuffer, NULL);
+    if (decodedData == NULL) {
+        HandleNativeThreadException(env);
+        return;
+    }
 
     int decodeLen = opus_multistream_decode(Decoder,
                                             (const unsigned char*)sampleData,
@@ -451,10 +493,17 @@ void BridgeClSetHdrMode(bool enabled) {
     // Check if HDR metadata was provided
     if (enabled && LiGetHdrMetadata(&hdrMetadata)) {
         hdrMetadataByteArray = (*env)->NewByteArray(env, sizeof(SS_HDR_METADATA));
+        if (hdrMetadataByteArray == NULL) {
+            HandleNativeThreadException(env);
+            return;
+        }
         (*env)->SetByteArrayRegion(env, hdrMetadataByteArray, 0, sizeof(SS_HDR_METADATA), (jbyte*)&hdrMetadata);
     }
 
     (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClSetHdrModeMethod, enabled, hdrMetadataByteArray);
+    if (hdrMetadataByteArray != NULL) {
+        (*env)->DeleteLocalRef(env, hdrMetadataByteArray);
+    }
     HandleNativeThreadException(env);
 }
 

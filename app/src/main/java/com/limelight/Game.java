@@ -2498,7 +2498,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     @Override
                     public void run() {
                         // The connection may have been lost already
-                        if (connected) {
+                        if (connected && !displayedFailureDialog) {
                             setInputGrabState(true);
                         }
                     }

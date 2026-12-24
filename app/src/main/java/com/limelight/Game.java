@@ -99,6 +99,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private final TouchContext[] touchContextMap = new TouchContext[2];
     private long threeFingerDownTime = 0;
 
+    private static final int RECONNECT_DELAY_SECONDS = 5;
+
     private static final int REFERENCE_HORIZ_RES = 1280;
     private static final int REFERENCE_VERT_RES = 720;
 
@@ -120,6 +122,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private NvConnection conn;
     private SpinnerDialog spinner;
     private boolean displayedFailureDialog = false;
+    private boolean reconnecting = false;
     private boolean connecting = false;
     private boolean connected = false;
     private boolean autoEnterPip = false;
@@ -220,6 +223,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // Read the stream preferences
         prefConfig = PreferenceConfiguration.readPreferences(this);
         tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
+
+        if (prefConfig.autoReconnect) {
+            // Keep the display on between connection attempts too, since we
+            // would stop trying to reconnect if the device went to sleep.
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
 
         // Enter landscape unless we're on a square screen
         setPreferredOrientationForCurrentDisplay();
@@ -1107,7 +1116,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         super.onStop();
 
         SpinnerDialog.closeDialogs(this);
-        Dialog.closeDialogs();
+        Dialog.closeDialogs(this);
 
         if (virtualController != null) {
             virtualController.hide();
@@ -1171,7 +1180,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
 
-        finish();
+        // We're only stopping temporarily if we're about to be recreated to reconnect
+        if (!reconnecting) {
+            finish();
+        }
     }
 
     private void setInputGrabState(boolean grab) {
@@ -2283,6 +2295,23 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
+    private void displayConnectionFailureDialog(String title, String message) {
+        if (!prefConfig.autoReconnect) {
+            Dialog.displayDialog(this, title, message, true);
+            return;
+        }
+
+        Dialog.displayReconnectDialog(this, title, message, RECONNECT_DELAY_SECONDS, new Runnable() {
+            @Override
+            public void run() {
+                // Start over with the same Intent. This tears down everything from the
+                // failed connection and connects again exactly like the first time.
+                reconnecting = true;
+                recreate();
+            }
+        });
+    }
+
     @Override
     public void stageFailed(final String stage, final int portFlags, final int errorCode) {
         // Perform a connection test if the failure could be due to a blocked port
@@ -2292,6 +2321,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                connecting = false;
+
                 if (spinner != null) {
                     spinner.dismiss();
                     spinner = null;
@@ -2317,7 +2348,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         dialogText += "\n\n" + getResources().getString(R.string.nettest_text_blocked);
                     }
 
-                    Dialog.displayDialog(Game.this, getResources().getString(R.string.conn_error_title), dialogText, true);
+                    displayConnectionFailureDialog(getResources().getString(R.string.conn_error_title), dialogText);
                 }
             }
         });
@@ -2333,8 +2364,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                // Let the display go to sleep now
-                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                // Let the display go to sleep now, unless we're going to reconnect
+                if (!prefConfig.autoReconnect) {
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
 
                 // Stop processing controller input
                 controllerHandler.stop();
@@ -2395,8 +2428,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                                     MoonBridge.stringifyPortFlags(portFlags, "\n");
                         }
 
-                        Dialog.displayDialog(Game.this, getResources().getString(R.string.conn_terminated_title),
-                                message, true);
+                        displayConnectionFailureDialog(getResources().getString(R.string.conn_terminated_title), message);
                     }
                     else {
                         finish();
@@ -2465,7 +2497,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 h.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        setInputGrabState(true);
+                        // The connection may have been lost already
+                        if (connected) {
+                            setInputGrabState(true);
+                        }
                     }
                 }, 500);
 
@@ -2551,6 +2586,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         if (!attemptedConnection) {
             attemptedConnection = true;
+            connecting = true;
 
             // Update GameManager state to indicate we're "loading" while connecting
             UiHelper.notifyStreamConnecting(Game.this);

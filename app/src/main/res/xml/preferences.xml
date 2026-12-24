@@ -237,6 +237,11 @@
             android:summary="@string/summary_checkbox_reduce_refresh_rate"
             android:defaultValue="false" />
         <CheckBoxPreference
+            android:key="checkbox_auto_reconnect"
+            android:title="@string/title_checkbox_auto_reconnect"
+            android:summary="@string/summary_checkbox_auto_reconnect"
+            android:defaultValue="true" />
+        <CheckBoxPreference
             android:key="checkbox_disable_warnings"
             android:title="@string/title_checkbox_disable_warnings"
             android:summary="@string/summary_checkbox_disable_warnings"

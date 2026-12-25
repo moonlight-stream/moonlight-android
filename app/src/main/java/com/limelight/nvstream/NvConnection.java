@@ -49,6 +49,10 @@ public class NvConnection {
     private final boolean isMonkey;
     private final Context appContext;
 
+    // Set while this object owns the native connection, from the start attempt until it fails or is stopped
+    private volatile boolean active;
+    private volatile boolean canceled;
+
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
     {
         this(appContext, host, httpsPort, uniqueId, config, cryptoProvider, serverCert, false);
@@ -93,12 +97,24 @@ public class NvConnection {
     }
 
     public void stop() {
-        // Interrupt any pending connection. This is thread-safe.
-        MoonBridge.interruptConnection();
+        // Prevent a pending connection attempt from getting any further
+        canceled = true;
+
+        // Interrupt our connection attempt if it's in progress. This is thread-safe.
+        // We must not do this otherwise, since it could belong to another NvConnection.
+        if (active) {
+            MoonBridge.interruptConnection();
+        }
 
         // Moonlight-core is not thread-safe with respect to connection start and stop, so
         // we must not invoke that functionality in parallel.
         synchronized (MoonBridge.class) {
+            if (!active) {
+                // We never started, failed to start, or were already stopped
+                return;
+            }
+
+            active = false;
             MoonBridge.stopConnection();
             MoonBridge.cleanupBridge();
         }
@@ -430,6 +446,15 @@ public class NvConnection {
                 // Moonlight-core is not thread-safe with respect to connection start and stop, so
                 // we must not invoke that functionality in parallel.
                 synchronized (MoonBridge.class) {
+                    // This must be set before checking for cancellation, because
+                    // stop() sets and checks these in the opposite order.
+                    active = true;
+                    if (canceled) {
+                        active = false;
+                        connectionAllowed.release();
+                        return;
+                    }
+
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
                             context.serverAppVersion, context.serverGfeVersion, context.rtspSessionUrl,
@@ -448,6 +473,7 @@ public class NvConnection {
                         // LiStartConnection() failed, so the caller is not expected
                         // to stop the connection themselves. We need to release their
                         // semaphore count for them.
+                        active = false;
                         connectionAllowed.release();
                         return;
                     }

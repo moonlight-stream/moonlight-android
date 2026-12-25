@@ -148,6 +148,14 @@ public class MoonBridge {
     public static final String LI_SID_PREFIX_SPKI = "spki-";
     public static final String LI_SID_PREFIX_CA   = "ca-";
 
+    public static final int H264_SPS_PATCH_FLAG_STRIP_VUI_VIDEO_SIGNAL_TYPE          = 0x01;
+    public static final int H264_SPS_PATCH_FLAG_STRIP_VUI_CHROMA_LOC_INFO            = 0x02;
+    public static final int H264_SPS_PATCH_FLAG_ADD_OR_PATCH_BITSTREAM_RESTRICTIONS  = 0x04;
+    public static final int H264_SPS_PATCH_FLAG_STRIP_BITSTREAM_RESTRICTIONS         = 0x08;
+    public static final int H264_SPS_PATCH_FLAG_LEGACY_BITSTREAM_RESTRICTIONS        = 0x10;
+    public static final int H264_SPS_PATCH_FLAG_CONSTRAINED_HIGH_PROFILE             = 0x20;
+    public static final int H264_SPS_PATCH_FLAG_CLEAR_CONSTRAINT_FLAGS_4_5           = 0x40;
+
     public static class PairingHttpRequest {
         public final String path;
         public final String query;
@@ -511,6 +519,10 @@ public class MoonBridge {
                                                                   String clientCertPem, String clientKeyPem);
 
     public static native ServerIdentityResult computeServerIdentityFromCert(String certChainPem, String address, int httpsPort);
+
+    public static native byte[] patchH264Sps(byte[] spsData, int spsLength,
+                                             int levelIdc, int numRefFrames,
+                                             int profileIdc, int flags);
 
     public static native void init();
 }

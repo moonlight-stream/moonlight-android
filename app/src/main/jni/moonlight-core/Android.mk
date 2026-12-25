@@ -82,6 +82,9 @@ LOCAL_SRC_FILES := moonlight-common-c/src/AudioStream.c \
                    moonlight-common-c/enet/protocol.c \
                    moonlight-common-c/enet/unix.c \
                    moonlight-common-c/enet/win32.c \
+                   mini-sps-patcher/sps_patcher.c \
+                   mini-sps-patcher/h264bitstream/h264_nal.c \
+                   mini-sps-patcher/h264bitstream/h264_stream.c \
                    simplejni.c \
                    callbacks.c \
                    minisdl.c \
@@ -91,6 +94,7 @@ LOCAL_C_INCLUDES := $(LOCAL_PATH)/moonlight-common-c/enet/include \
                     $(LOCAL_PATH)/moonlight-common-c/nanors/deps/obl \
                     $(LOCAL_PATH)/moonlight-common-c/nanors \
                     $(LOCAL_PATH)/moonlight-common-c/src \
+                    $(LOCAL_PATH)/mini-sps-patcher \
 
 LOCAL_CFLAGS := -DHAS_SOCKLEN_T=1 -DLC_ANDROID -DHAVE_CLOCK_GETTIME=1
 

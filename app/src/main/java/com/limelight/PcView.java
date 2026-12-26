@@ -322,7 +322,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     protected void onStop() {
         super.onStop();
 
-        Dialog.closeDialogs();
+        Dialog.closeDialogs(PcView.this);
     }
 
     @Override
@@ -475,7 +475,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                     message = e.getMessage();
                 }
 
-                Dialog.closeDialogs();
+                Dialog.closeDialogs(PcView.this);
 
                 final String toastMessage = message;
                 final boolean toastSuccess = success;

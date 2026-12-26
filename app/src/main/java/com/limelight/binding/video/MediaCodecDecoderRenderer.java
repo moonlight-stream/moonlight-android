@@ -1557,15 +1557,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     }
 
                     // Submit all CSD when we receive the first non-CSD blob in an IDR frame
-                    for (byte[] vpsBuffer : vpsBuffers) {
-                        nextInputBuffer.put(vpsBuffer);
-                    }
-                    for (byte[] spsBuffer : spsBuffers) {
-                        nextInputBuffer.put(spsBuffer);
-                    }
-                    for (byte[] ppsBuffer : ppsBuffers) {
-                        nextInputBuffer.put(ppsBuffer);
-                    }
+                    putCsdIntoNextInputBuffer();
 
                     if (!queueNextInputBuffer(0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)) {
                         return MoonBridge.DR_NEED_IDR;
@@ -1623,15 +1615,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
             // If we are using fused IDR frames, submit the CSD with each IDR frame
             if (fusedIdrFrame && !csdSubmittedForThisFrame) {
-                for (byte[] vpsBuffer : vpsBuffers) {
-                    nextInputBuffer.put(vpsBuffer);
-                }
-                for (byte[] spsBuffer : spsBuffers) {
-                    nextInputBuffer.put(spsBuffer);
-                }
-                for (byte[] ppsBuffer : ppsBuffers) {
-                    nextInputBuffer.put(ppsBuffer);
-                }
+                putCsdIntoNextInputBuffer();
             }
         }
 
@@ -1650,24 +1634,39 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         numFramesIn++;
 
-        if (decodeUnitLength > nextInputBuffer.limit() - nextInputBuffer.position()) {
-            IllegalArgumentException exception = new IllegalArgumentException(
-                    "Decode unit length "+decodeUnitLength+" too large for input buffer "+nextInputBuffer.limit());
-            if (!reportedCrash) {
-                reportedCrash = true;
-                crashListener.notifyCrash(exception);
-            }
-            throw new RendererException(this, exception);
-        }
-
         // Copy data from our buffer list into the input buffer
-        nextInputBuffer.put(decodeUnitData, 0, decodeUnitLength);
+        putIntoNextInputBuffer(decodeUnitData, 0, decodeUnitLength);
 
         if (!queueNextInputBuffer(timestampUs, codecFlags)) {
             return MoonBridge.DR_NEED_IDR;
         }
 
         return MoonBridge.DR_OK;
+    }
+
+    private void putIntoNextInputBuffer(byte[] data, int offset, int length) {
+        if (length < 0 || length > nextInputBuffer.remaining()) {
+            IllegalArgumentException exception = new IllegalArgumentException(
+                    "Decode unit length " + length + " too large for input buffer " + nextInputBuffer.limit());
+            if (!reportedCrash) {
+                reportedCrash = true;
+                crashListener.notifyCrash(exception);
+            }
+            throw new RendererException(this, exception);
+        }
+        nextInputBuffer.put(data, offset, length);
+    }
+
+    private void putCsdIntoNextInputBuffer() {
+        for (byte[] vpsBuffer : vpsBuffers) {
+            putIntoNextInputBuffer(vpsBuffer, 0, vpsBuffer.length);
+        }
+        for (byte[] spsBuffer : spsBuffers) {
+            putIntoNextInputBuffer(spsBuffer, 0, spsBuffer.length);
+        }
+        for (byte[] ppsBuffer : ppsBuffers) {
+            putIntoNextInputBuffer(ppsBuffer, 0, ppsBuffer.length);
+        }
     }
 
     private boolean replaySps() {
@@ -1679,7 +1678,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             return false;
         }
 
-        nextInputBuffer.put(savedSps);
+        putIntoNextInputBuffer(savedSps, 0, savedSps.length);
 
         // No need for the SPS anymore
         savedSps = null;

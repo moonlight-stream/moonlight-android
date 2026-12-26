@@ -360,6 +360,8 @@ public class NvHTTP {
                 .hostnameVerifier(hv)
                 .readTimeout(READ_TIMEOUT, TimeUnit.MILLISECONDS)
                 .connectTimeout(LONG_CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .proxy(Proxy.NO_PROXY)
                 .fastFallback(false)
                 .build();

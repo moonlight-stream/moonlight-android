@@ -12,6 +12,7 @@ import com.limelight.grid.assets.DiskAssetLoader;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.util.List;
 
 public class PosterContentProvider extends ContentProvider {
@@ -29,17 +30,15 @@ public class PosterContentProvider extends ContentProvider {
 
     static {
         sUriMatcher = new UriMatcher(UriMatcher.NO_MATCH);
-        sUriMatcher.addURI(AUTHORITY, BOXART_PATH, BOXART_URI_ID);
+        sUriMatcher.addURI(AUTHORITY, BOXART_PATH + "/*/*", BOXART_URI_ID);
     }
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        int match = sUriMatcher.match(uri);
-        if (match == BOXART_URI_ID) {
-            return openBoxArtFile(uri, mode);
+        if (sUriMatcher.match(uri) != BOXART_URI_ID) {
+            throw new FileNotFoundException();
         }
         return openBoxArtFile(uri, mode);
-
     }
 
     public ParcelFileDescriptor openBoxArtFile(Uri uri, String mode) throws FileNotFoundException {
@@ -51,11 +50,25 @@ public class PosterContentProvider extends ContentProvider {
         if (segments.size() != 3) {
             throw new FileNotFoundException();
         }
-        String appId = segments.get(APP_ID_PATH_INDEX);
+
+        int appId;
+        try {
+            appId = Integer.parseInt(segments.get(APP_ID_PATH_INDEX));
+        } catch (NumberFormatException e) {
+            throw new FileNotFoundException();
+        }
+
         String uuid = segments.get(COMPUTER_UUID_PATH_INDEX);
-        File file = mDiskAssetLoader.getFile(uuid, Integer.parseInt(appId));
-        if (file.exists()) {
-            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+        File file = mDiskAssetLoader.getFile(uuid, appId);
+        try {
+            File boxArtRoot = new File(getContext().getCacheDir(), BOXART_PATH).getCanonicalFile();
+            File canonicalFile = file.getCanonicalFile();
+            File canonicalParent = canonicalFile.getParentFile();
+            if (canonicalParent != null && boxArtRoot.equals(canonicalParent.getParentFile()) && canonicalFile.isFile()) {
+                return ParcelFileDescriptor.open(canonicalFile, ParcelFileDescriptor.MODE_READ_ONLY);
+            }
+        } catch (IOException e) {
+            throw new FileNotFoundException();
         }
         throw new FileNotFoundException();
     }

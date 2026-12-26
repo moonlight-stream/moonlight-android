@@ -26,15 +26,15 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Update prebuilt native dependencies release tag",
+      "description": "Update prebuilt native dependencies release tag and SHA256 digest",
       "managerFilePatterns": [
         "/^app/build\\.gradle$/"
       ],
       "matchStrings": [
-        "def DEPS_TAG\\s*=\\s*\"(?<currentValue>[^\"]+)\""
+        "def DEPS_TAG\\s*=\\s*\"(?<currentValue>[^\"]+)\"\\s+def DEPS_SHA256\\s*=\\s*\"(?<currentDigest>[a-f0-9]{64})\""
       ],
       "depNameTemplate": "moonlight-stream/moonlight-mobile-deps",
-      "datasourceTemplate": "github-releases",
+      "datasourceTemplate": "github-release-attachments",
       "versioningTemplate": "semver-coerced"
     },
     {

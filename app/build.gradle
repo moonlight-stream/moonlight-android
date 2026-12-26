@@ -5,14 +5,18 @@ import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.util.Locale
 import java.util.zip.ZipInputStream
 
 apply plugin: 'com.android.application'
 
 def DEPS_ORGANIZATION = "moonlight-stream"
 def DEPS_REPO = "moonlight-mobile-deps"
-def DEPS_TAG = "v4"
 def DEPS_ASSET = "moonlight-android-deps.zip"
+def DEPS_TAG = "v4"
+def DEPS_SHA256 = "2452d0fdbd964dc13700583c7fca0252da77e5a835fd565701a6061b83579b4e"
 
 abstract class DownloadPrebuiltDepsTask extends DefaultTask {
     @Input
@@ -21,8 +25,23 @@ abstract class DownloadPrebuiltDepsTask extends DefaultTask {
     @Input
     abstract Property<String> getDepsUrl()
 
+    @Input
+    abstract Property<String> getDepsSha256()
+
     @OutputDirectory
     abstract DirectoryProperty getOutputDir()
+
+    private static String computeSha256(Path file) {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256")
+        Files.newInputStream(file).withCloseable { input ->
+            byte[] buffer = new byte[65536]
+            int read
+            while ((read = input.read(buffer)) != -1) {
+                digest.update(buffer, 0, read)
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest())
+    }
 
     @TaskAction
     void downloadAndExtract() {
@@ -42,6 +61,13 @@ abstract class DownloadPrebuiltDepsTask extends DefaultTask {
             HttpResponse<Path> response = client.send(request, HttpResponse.BodyHandlers.ofFile(tempZip))
             if (response.statusCode() != 200) {
                 throw new GradleException("Failed to download prebuilt dependencies from ${url} (HTTP ${response.statusCode()})")
+            }
+
+            logger.lifecycle("Verifying prebuilt dependencies...")
+            String expectedHash = depsSha256.get().toLowerCase(Locale.ROOT)
+            String actualHash = computeSha256(tempZip)
+            if (actualHash != expectedHash) {
+                throw new GradleException("SHA256 mismatch for ${url}: expected ${expectedHash}, got ${actualHash}")
             }
 
             if (Files.exists(destDir)) {
@@ -81,6 +107,7 @@ abstract class DownloadPrebuiltDepsTask extends DefaultTask {
 def setupDeps = tasks.register("setupDeps", DownloadPrebuiltDepsTask) {
     depsTag.set(DEPS_TAG)
     depsUrl.set("https://github.com/${DEPS_ORGANIZATION}/${DEPS_REPO}/releases/download/${DEPS_TAG}/${DEPS_ASSET}")
+    depsSha256.set(DEPS_SHA256)
     outputDir.set(rootProject.layout.projectDirectory.dir("libs"))
 }
 

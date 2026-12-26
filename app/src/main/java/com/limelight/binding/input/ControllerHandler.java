@@ -889,6 +889,24 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             }
         }
 
+
+        // 8BitDo SN30 Pro for Android (Bluetooth)
+        // Right stick uses Z/RZ and analog triggers use RY/RX.
+        if (dev.getVendorId() == 0x2dc8 &&
+                dev.getProductId() == 0x2100 &&
+                getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_Z) != null &&
+                getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_RZ) != null &&
+                getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_RX) != null &&
+                getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_RY) != null) {
+            context.rightStickXAxis = MotionEvent.AXIS_Z;
+            context.rightStickYAxis = MotionEvent.AXIS_RZ;
+            context.leftTriggerAxis = MotionEvent.AXIS_RY;
+            context.rightTriggerAxis = MotionEvent.AXIS_RX;
+            context.triggersIdleNegative = true;
+
+            LimeLog.info("Applied 8BitDo SN30 Pro Bluetooth axis mapping");
+        }
+
         if (context.rightStickXAxis == -1 && context.rightStickYAxis == -1) {
             InputDevice.MotionRange zRange = getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_Z);
             InputDevice.MotionRange rzRange = getMotionRangeForJoystickAxis(dev, MotionEvent.AXIS_RZ);

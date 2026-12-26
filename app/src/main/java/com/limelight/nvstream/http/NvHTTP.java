@@ -11,9 +11,11 @@ import java.io.InputStream;
 import java.io.Reader;
 import java.io.StringReader;
 import java.net.Inet4Address;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.Proxy;
 import java.net.Socket;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyManagementException;
@@ -35,6 +37,7 @@ import java.util.List;
 import java.util.Stack;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
@@ -604,6 +607,61 @@ public class NvHTTP {
         return getServerInfoResponse(likelyOnline).xml;
     }
 
+    private static final Pattern IPV4_LITERAL_PATTERN = Pattern.compile(
+            "((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)");
+
+    static String parseHostIpLiteral(String ipStr) {
+        if (ipStr == null || ipStr.isEmpty() || ipStr.indexOf('%') != -1 ||
+                ipStr.indexOf('[') != -1 || ipStr.indexOf(']') != -1) {
+            return null;
+        }
+
+        // Validate syntax as a numeric IP literal before calling InetAddress.getByName()
+        // so host-supplied strings can never trigger DNS resolution.
+        String canonicalHost;
+        if (ipStr.indexOf(':') != -1) {
+            try {
+                canonicalHost = new HttpUrl.Builder()
+                        .scheme("http")
+                        .host(ipStr)
+                        .build()
+                        .host();
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+        else if (IPV4_LITERAL_PATTERN.matcher(ipStr).matches()) {
+            canonicalHost = ipStr;
+        }
+        else {
+            return null;
+        }
+
+        InetAddress addr;
+        try {
+            addr = InetAddress.getByName(canonicalHost);
+        } catch (UnknownHostException e) {
+            return null;
+        }
+
+        if (addr.isLoopbackAddress() || addr.isMulticastAddress() || addr.isAnyLocalAddress()) {
+            return null;
+        }
+
+        if (addr instanceof Inet4Address) {
+            byte[] v4Bytes = addr.getAddress();
+            if (v4Bytes[0] == (byte) 0xFF && v4Bytes[1] == (byte) 0xFF &&
+                    v4Bytes[2] == (byte) 0xFF && v4Bytes[3] == (byte) 0xFF) {
+                return null;
+            }
+        }
+        else if (!(addr instanceof Inet6Address) || ((Inet6Address) addr).getScopeId() != 0) {
+            return null;
+        }
+
+        return addr.getHostAddress();
+    }
+
     private static ComputerDetails.AddressTuple makeTuple(String address, int port) {
         if (address == null) {
             return null;
@@ -633,11 +691,25 @@ public class NvHTTP {
         details.macAddress = getXmlString(serverInfo, "mac", false);
 
         // FIXME: Do we want to use the current port?
-        details.localAddress = makeTuple(getXmlString(serverInfo, "LocalIP", false), baseUrlHttp.port());
+        String localIp = getXmlString(serverInfo, "LocalIP", false);
+        String parsedLocalIp = parseHostIpLiteral(localIp);
+        if (parsedLocalIp != null) {
+            details.localAddress = makeTuple(parsedLocalIp, baseUrlHttp.port());
+        }
+        else if (localIp != null && !localIp.isEmpty() && !localIp.startsWith("127.")) {
+            LimeLog.warning("Ignoring invalid LocalIP from serverinfo: " + localIp);
+        }
 
-        // This is missing on on recent GFE versions, but it's present on Sunshine
+        // This is missing on recent GFE versions, but it's present on Sunshine
         details.externalPort = getExternalPort(serverInfo);
-        details.remoteAddress = makeTuple(getXmlString(serverInfo, "ExternalIP", false), details.externalPort);
+        String externalIp = getXmlString(serverInfo, "ExternalIP", false);
+        String parsedExternalIp = parseHostIpLiteral(externalIp);
+        if (parsedExternalIp != null) {
+            details.remoteAddress = makeTuple(parsedExternalIp, details.externalPort);
+        }
+        else if (externalIp != null && !externalIp.isEmpty()) {
+            LimeLog.warning("Ignoring invalid ExternalIP from serverinfo: " + externalIp);
+        }
 
         details.pairState = getPairState(serverInfo);
         details.runningGameId = getCurrentGame(serverInfo);

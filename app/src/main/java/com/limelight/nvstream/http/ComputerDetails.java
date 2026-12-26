@@ -19,7 +19,7 @@ public class ComputerDetails {
             if (address == null) {
                 throw new IllegalArgumentException("Address cannot be null");
             }
-            if (port <= 0) {
+            if (port <= 0 || port > 65535) {
                 throw new IllegalArgumentException("Invalid port");
             }
 

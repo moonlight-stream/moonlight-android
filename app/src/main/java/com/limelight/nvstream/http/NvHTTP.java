@@ -749,13 +749,11 @@ public class NvHTTP {
         }
     }
 
-    private HttpUrl getCompleteUrl(HttpUrl baseUrl, String path, String query) {
+    private HttpUrl.Builder createUrlBuilder(HttpUrl baseUrl, String path) {
         return baseUrl.newBuilder()
                 .addPathSegment(path)
-                .query(query)
                 .addQueryParameter("uniqueid", uniqueId)
-                .addQueryParameter("uuid", UUID.randomUUID().toString())
-                .build();
+                .addQueryParameter("uuid", UUID.randomUUID().toString());
     }
 
     private static byte[] readResponseBodyBytes(ResponseBody body, int maxBytes) throws IOException {
@@ -788,16 +786,12 @@ public class NvHTTP {
         }
     }
 
-    private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl baseUrl, String path) throws IOException {
-        return openHttpConnection(client, baseUrl, path, null);
-    }
-
     // Read timeout should be enabled for any HTTP query that requires no outside action
     // on the GFE server. Examples of queries that DO require outside action are launch, resume, and quit.
     // The initial pair query does require outside action (user entering a PIN) but subsequent pairing
     // queries do not.
-    private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl baseUrl, String path, String query) throws IOException {
-        return openHttpConnection(client, getCompleteUrl(baseUrl, path, query), (byte[]) null, null);
+    private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl baseUrl, String path) throws IOException {
+        return openHttpConnection(client, createUrlBuilder(baseUrl, path).build(), (byte[]) null, null);
     }
 
     private ResponseBody openHttpConnection(OkHttpClient client, HttpUrl completeUrl, byte[] postBody, String contentType) throws IOException {
@@ -848,14 +842,19 @@ public class NvHTTP {
 
     byte[] openHttpConnectionToByteArray(boolean useHttps, String path, String query, byte[] postBody, String contentType, long timeoutMs) throws IOException {
         HttpUrl baseUrl = useHttps ? getHttpsUrl(true) : baseUrlHttp;
-        HttpUrl.Builder urlBuilder = baseUrl.newBuilder();
-        if (path != null && !path.isEmpty()) {
-            urlBuilder.encodedPath(path.startsWith("/") ? path : "/" + path);
+        HttpUrl completeUrl;
+        try {
+            HttpUrl.Builder urlBuilder = baseUrl.newBuilder();
+            if (path != null && !path.isEmpty()) {
+                urlBuilder.encodedPath(path.startsWith("/") ? path : "/" + path);
+            }
+            if (query != null && !query.isEmpty()) {
+                urlBuilder.encodedQuery(query);
+            }
+            completeUrl = urlBuilder.build();
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e);
         }
-        if (query != null && !query.isEmpty()) {
-            urlBuilder.encodedQuery(query);
-        }
-        HttpUrl completeUrl = urlBuilder.build();
 
         OkHttpClient client = (timeoutMs == 0)
                 ? httpClientLongConnectNoReadTimeout
@@ -884,24 +883,25 @@ public class NvHTTP {
     }
 
     private String openHttpConnectionToString(OkHttpClient client, HttpUrl baseUrl, String path) throws IOException {
-        return openHttpConnectionToString(client, baseUrl, path, null);
+        return openHttpConnectionToString(client, createUrlBuilder(baseUrl, path).build());
     }
 
-    private String openHttpConnectionToString(OkHttpClient client, HttpUrl baseUrl, String path, String query) throws IOException {
-        try (ResponseBody resp = openHttpConnection(client, baseUrl, path, query)) {
-            String respString = readResponseBodyString(resp, path.equals("serverinfo") ? MAX_SERVERINFO_RESPONSE_BYTES : MAX_HTTP_RESPONSE_BYTES);
+    private String openHttpConnectionToString(OkHttpClient client, HttpUrl completeUrl) throws IOException {
+        boolean isServerInfo = "/serverinfo".equals(completeUrl.encodedPath());
+        try (ResponseBody resp = openHttpConnection(client, completeUrl, (byte[]) null, null)) {
+            String respString = readResponseBodyString(resp, isServerInfo ? MAX_SERVERINFO_RESPONSE_BYTES : MAX_HTTP_RESPONSE_BYTES);
 
-            if (verbose && !path.equals("serverinfo")) {
-                LimeLog.info(getCompleteUrl(baseUrl, path, query)+" -> "+respString);
+            if (verbose && !isServerInfo) {
+                LimeLog.info(completeUrl + " -> " + respString);
             }
 
             return respString;
         } catch (IOException e) {
-            if (verbose && !path.equals("serverinfo")) {
-                LimeLog.warning(getCompleteUrl(baseUrl, path, query)+" -> "+e.getMessage());
+            if (verbose && !isServerInfo) {
+                LimeLog.warning(completeUrl + " -> " + e.getMessage());
                 e.printStackTrace();
             }
-            
+
             throw e;
         }
     }
@@ -1221,7 +1221,12 @@ public class NvHTTP {
     }
     
     public InputStream getBoxArt(NvApp app) throws IOException {
-        ResponseBody resp = openHttpConnection(httpClientLongConnectTimeout, getHttpsUrl(true), "appasset", "appid=" + app.getAppId() + "&AssetType=2&AssetIdx=0");
+        HttpUrl url = createUrlBuilder(getHttpsUrl(true), "appasset")
+                .addQueryParameter("appid", Integer.toString(app.getAppId()))
+                .addQueryParameter("AssetType", "2")
+                .addQueryParameter("AssetIdx", "0")
+                .build();
+        ResponseBody resp = openHttpConnection(httpClientLongConnectTimeout, url, (byte[]) null, null);
         return resp.byteStream();
     }
     
@@ -1280,19 +1285,40 @@ public class NvHTTP {
             }
         }
 
-        String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, getHttpsUrl(true), verb,
-            "appid=" + appId +
-            "&mode=" + context.negotiatedWidth + "x" + context.negotiatedHeight + "x" + fps +
-            "&additionalStates=1&sops=" + (enableSops ? 1 : 0) +
-            "&rikey="+bytesToHex(context.riKey.getEncoded()) +
-            "&rikeyid="+context.riKeyId +
-            (!enableHdr ? "" : "&hdrMode=1&clientHdrCapVersion=0&clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1&clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0") +
-            "&localAudioPlayMode=" + (context.streamConfig.getPlayLocalAudio() ? 1 : 0) +
-            "&surroundAudioInfo=" + context.streamConfig.getAudioConfiguration().getSurroundAudioInfo() +
-            "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
-            "&gcmap=" + context.streamConfig.getAttachedGamepadMask() +
-            "&gcpersist="+(context.streamConfig.getPersistGamepadsAfterDisconnect() ? 1 : 0) +
-            MoonBridge.getLaunchUrlQueryParameters());
+        HttpUrl.Builder launchUrlBuilder = createUrlBuilder(getHttpsUrl(true), verb)
+                .addQueryParameter("appid", Integer.toString(appId))
+                .addQueryParameter("mode", context.negotiatedWidth + "x" + context.negotiatedHeight + "x" + fps)
+                .addQueryParameter("additionalStates", "1")
+                .addQueryParameter("sops", enableSops ? "1" : "0")
+                .addQueryParameter("rikey", bytesToHex(context.riKey.getEncoded()))
+                .addQueryParameter("rikeyid", Integer.toString(context.riKeyId));
+        if (enableHdr) {
+            launchUrlBuilder
+                    .addQueryParameter("hdrMode", "1")
+                    .addQueryParameter("clientHdrCapVersion", "0")
+                    .addQueryParameter("clientHdrCapSupportedFlagsInUint32", "0")
+                    .addQueryParameter("clientHdrCapMetaDataId", "NV_STATIC_METADATA_TYPE_1")
+                    .addQueryParameter("clientHdrCapDisplayData", "0x0x0x0x0x0x0x0x0x0x0");
+        }
+        launchUrlBuilder
+                .addQueryParameter("localAudioPlayMode", context.streamConfig.getPlayLocalAudio() ? "1" : "0")
+                .addQueryParameter("surroundAudioInfo", Integer.toString(context.streamConfig.getAudioConfiguration().getSurroundAudioInfo()))
+                .addQueryParameter("remoteControllersBitmap", Integer.toString(context.streamConfig.getAttachedGamepadMask()))
+                .addQueryParameter("gcmap", Integer.toString(context.streamConfig.getAttachedGamepadMask()))
+                .addQueryParameter("gcpersist", context.streamConfig.getPersistGamepadsAfterDisconnect() ? "1" : "0");
+
+        String extraQueryParams = MoonBridge.getLaunchUrlQueryParameters();
+        if (extraQueryParams != null && !extraQueryParams.isEmpty()) {
+            String baseQuery = launchUrlBuilder.build().encodedQuery();
+            if (baseQuery != null && !baseQuery.isEmpty()) {
+                launchUrlBuilder.encodedQuery(baseQuery + (extraQueryParams.startsWith("&") ? extraQueryParams : "&" + extraQueryParams));
+            }
+            else {
+                launchUrlBuilder.encodedQuery(extraQueryParams.startsWith("&") ? extraQueryParams.substring(1) : extraQueryParams);
+            }
+        }
+
+        String xmlStr = openHttpConnectionToString(httpClientLongConnectNoReadTimeout, launchUrlBuilder.build());
         if ((verb.equals("launch") && !getXmlString(xmlStr, "gamesession", true).equals("0") ||
                 (verb.equals("resume") && !getXmlString(xmlStr, "resume", true).equals("0")))) {
             // sessionUrl0 will be missing for older GFE versions

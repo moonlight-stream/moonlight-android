@@ -363,6 +363,7 @@ public class NvHTTP {
                 .hostnameVerifier(hv)
                 .readTimeout(READ_TIMEOUT, TimeUnit.MILLISECONDS)
                 .connectTimeout(LONG_CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
+                .callTimeout(LONG_CONNECTION_TIMEOUT + READ_TIMEOUT, TimeUnit.MILLISECONDS)
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .proxy(Proxy.NO_PROXY)
@@ -371,10 +372,12 @@ public class NvHTTP {
 
         httpClientShortConnectTimeout = httpClientLongConnectTimeout.newBuilder()
                 .connectTimeout(SHORT_CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
+                .callTimeout(SHORT_CONNECTION_TIMEOUT + READ_TIMEOUT, TimeUnit.MILLISECONDS)
                 .build();
 
         httpClientLongConnectNoReadTimeout = httpClientLongConnectTimeout.newBuilder()
                 .readTimeout(0, TimeUnit.MILLISECONDS)
+                .callTimeout(0, TimeUnit.MILLISECONDS)
                 .build();
     }
 
@@ -856,7 +859,10 @@ public class NvHTTP {
 
         OkHttpClient client = (timeoutMs == 0)
                 ? httpClientLongConnectNoReadTimeout
-                : httpClientLongConnectTimeout.newBuilder().readTimeout(timeoutMs, TimeUnit.MILLISECONDS).build();
+                : httpClientLongConnectTimeout.newBuilder()
+                        .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                        .callTimeout(LONG_CONNECTION_TIMEOUT + timeoutMs, TimeUnit.MILLISECONDS)
+                        .build();
 
         boolean isServerInfo = "/serverinfo".equals(path) || "serverinfo".equals(path);
         try (ResponseBody resp = openHttpConnection(client, completeUrl, postBody, contentType)) {

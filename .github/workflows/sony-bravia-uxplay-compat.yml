@@ -1,0 +1,96 @@
+name: Sony BRAVIA UXPlay Decoder Compatibility
+
+on:
+  push:
+    branches:
+      - fix/sony-bravia-uxplay-decoder
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build nonRoot debug APK (armeabi-v7a)
+    runs-on: ubuntu-26.04
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install required Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+
+          set +o pipefail
+          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses
+          set -o pipefail
+
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" \
+            'platforms;android-37.0' \
+            'build-tools;37.0.0' \
+            'ndk;30.0.16248370'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build nonRoot debug APK for armeabi-v7a
+        run: ./gradlew --no-daemon assembleNonRootDebug -PtargetAbi=armeabi-v7a -PsonyBraviaDecoderCompat=true
+
+      - name: Validate APK and record build details
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/nonRoot/debug/app-nonRoot-debug.apk"
+          test -s "$apk"
+
+          aapt_bin="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          apksigner_bin="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$aapt_bin"
+          test -x "$apksigner_bin"
+          badging="$("$aapt_bin" dump badging "$apk")"
+          echo "$badging" | grep '^package:'
+          echo "$badging" | grep -F "package: name='com.limelight.debug'" >/dev/null
+          "$apksigner_bin" verify "$apk"
+
+          abis="$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && NF >= 3 { print $2 }' | sort -u)"
+          test "$abis" = "armeabi-v7a"
+          size_bytes="$(stat -c '%s' "$apk")"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+          {
+            echo '## Sony BRAVIA decoder compatibility APK'
+            echo "- Run: $run_url"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- APK: $apk"
+            echo "- Size: $size_bytes bytes"
+            echo "- Native ABI: $abis"
+            echo '- APK validation: aapt badging parsed it and apksigner verified it'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          printf 'APK=%s\nSIZE_BYTES=%s\nABI=%s\n' "$apk" "$size_bytes" "$abis"
+
+      - name: Upload side-loadable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sony-bravia-uxplay-nonroot-debug-armv7a
+          path: app/build/outputs/apk/nonRoot/debug/app-nonRoot-debug.apk
+          if-no-files-found: error
+          retention-days: 30

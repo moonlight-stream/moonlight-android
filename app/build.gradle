@@ -17,6 +17,8 @@ def DEPS_REPO = "moonlight-mobile-deps"
 def DEPS_ASSET = "moonlight-android-deps.zip"
 def DEPS_TAG = "v4"
 def DEPS_SHA256 = "2452d0fdbd964dc13700583c7fca0252da77e5a835fd565701a6061b83579b4e"
+def sonyBraviaDecoderCompat = providers.gradleProperty("sonyBraviaDecoderCompat").getOrElse("true").toBoolean()
+def targetAbi = providers.gradleProperty("targetAbi").orNull
 
 abstract class DownloadPrebuiltDepsTask extends DefaultTask {
     @Input
@@ -130,6 +132,14 @@ android {
     defaultConfig {
         minSdk 21
         targetSdk 36
+
+        buildConfigField "boolean", "SONY_BRAVIA_DECODER_COMPAT", sonyBraviaDecoderCompat.toString()
+
+        if (targetAbi != null && !targetAbi.isBlank()) {
+            ndk {
+                abiFilters targetAbi
+            }
+        }
 
         versionName "12.2"
         versionCode = 315

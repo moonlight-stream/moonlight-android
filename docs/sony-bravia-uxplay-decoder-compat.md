@@ -36,6 +36,8 @@
 
 原实验分支的成功构建 Run [50854371291](https://github.com/zeroooi/moonlight-android/actions/runs/50854371291) 对应代码提交 `a2dea8a3ee2e8b4adc60ba1e1d1a4229b7c836ba`，结论为 `success`。Artifact [sony-bravia-uxplay-nonroot-debug-armv7a](https://github.com/zeroooi/moonlight-android/actions/runs/50854371291/artifacts/17460777437)（ID `17460777437`）的 ZIP 为 6,395,070 bytes，内含 `app-nonRoot-debug.apk`，大小 6,836,436 bytes，SHA-256 为 `c57666afbf380aa0be844430cf6153d074bb7721f260670322b286a3d91c95f3`。`aapt` 和 `apksigner` 验证结果为 package `com.limelight.debug`、versionName `12.2`、versionCode `315`、minSdk `21`、targetSdk `36`、compileSdk `37`，native-code 只有 `armeabi-v7a`，APK `lib/` 目录也只有 `lib/armeabi-v7a`。v1/v2 调试签名均通过验证，证书 DN 为 `CN=Android Debug`。针对上游最新 `master` 适配后的分支会由同一工作流再次构建。
 
+针对上游最新 `master` 适配后的构建也已成功。Run [52335734532](https://github.com/zeroooi/moonlight-android-braviafix/actions/runs/52335734532) 对应代码提交 `5e2e354c75696fb76313f8860dce5fface65c965`。Artifact [sony-bravia-uxplay-nonroot-debug-armv7a](https://github.com/zeroooi/moonlight-android-braviafix/actions/runs/52335734532/artifacts/18066118235)（ID `18066118235`）的 ZIP 为 5,884,678 bytes，内含 APK 6,321,553 bytes，SHA-256 为 `00b5c3c424dddc6642c3c807bc215a86536fb4dd2ead0cec1fddb0d7b46c64de`。已确认 package `com.limelight.debug`、versionCode `315`、versionName `12.2`、compileSdk `37`、native-code 和 `lib/` 目录均只有 `armeabi-v7a`，v1/v2 APK 签名验证通过。此为上游代码适配版的构建验证，尚未在电视重新安装验收。
+
 本地等价构建命令如下：
 
 ```sh
@@ -71,7 +73,7 @@ adb logcat -v time | grep -E 'Sony/MTK compatibility|Decoder configuration|Decod
 
 2026-12-22，已将本构建（`com.limelight.debug`，`armeabi-v7a`）安装到目标电视，并成功连接 PC 显示串流画面，黑屏问题消失。实测设备为 Sony BRAVIA K-85XR70（国行 BRAVIA 4K AE2），Android 14（API 34），仅 32 位 `armeabi-v7a`。
 
-这是用户确认的设备端验证结果。该次设备实测使用的是上述实验分支构建，后续对上游最新 `master` 的适配需要由本工作流重新构建后再复测。H.264 与 HEVC、不同分辨率/码率的组合、音频、输入延迟及长时间稳定性尚未逐项系统测量。
+这是用户确认的设备端验证结果。该次设备实测使用的是上述原实验分支构建。上游最新 `master` 适配版已重新成功构建，设备复测仍待进行。H.264 与 HEVC、不同分辨率/码率的组合、音频、输入延迟及长时间稳定性尚未逐项系统测量。
 
 ## 已知限制
 

@@ -7,6 +7,7 @@ package com.limelight.binding.input.virtual_controller;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.preference.PreferenceManager;
 import android.util.DisplayMetrics;
 import android.view.View;
 import android.widget.Button;
@@ -42,6 +43,8 @@ public class VirtualController {
     private final ControllerHandler controllerHandler;
     private final Context context;
     private final Handler handler;
+    private final MacroPlayback macro;
+    private List<MacroSequence.Step> macroSteps;
 
     private final Runnable delayedRetransmitRunnable = new Runnable() {
         @Override
@@ -64,6 +67,11 @@ public class VirtualController {
         this.frame_layout = layout;
         this.context = context;
         this.handler = new Handler(Looper.getMainLooper());
+        macro = new MacroPlayback(new MacroPlayback.Output() {
+            @Override public void publish() { sendControllerInputContext(); }
+            @Override public void schedule(Runnable task, int delayMs) { handler.postDelayed(task, delayMs); }
+            @Override public void cancel(Runnable task) { handler.removeCallbacks(task); }
+        });
 
         buttonConfigure = new Button(context);
         buttonConfigure.setAlpha(0.25f);
@@ -75,6 +83,7 @@ public class VirtualController {
                 String message;
 
                 if (currentMode == ControllerMode.Active){
+                    stopMacro();
                     currentMode = ControllerMode.MoveButtons;
                     message = "Entering configuration mode (Move buttons)";
                 } else if (currentMode == ControllerMode.MoveButtons) {
@@ -103,6 +112,7 @@ public class VirtualController {
     }
 
     public void hide() {
+        stopMacro();
         for (VirtualControllerElement element : elements) {
             element.setVisibility(View.INVISIBLE);
         }
@@ -119,6 +129,7 @@ public class VirtualController {
     }
 
     public void removeElements() {
+        stopMacro();
         for (VirtualControllerElement element : elements) {
             frame_layout.removeView(element);
         }
@@ -154,6 +165,8 @@ public class VirtualController {
 
     public void refreshLayout() {
         removeElements();
+        macroSteps = MacroSequence.decode(PreferenceManager.getDefaultSharedPreferences(context)
+                .getString(MacroSequence.PREF_KEY, null));
 
         DisplayMetrics screen = context.getResources().getDisplayMetrics();
 
@@ -174,6 +187,17 @@ public class VirtualController {
         return currentMode;
     }
 
+    void startMacro() {
+        macro.start(macroSteps);
+    }
+
+    public void stopMacro() {
+        macro.stop();
+        for (VirtualControllerElement element : elements) {
+            if (element instanceof MacroButton) ((MacroButton) element).clearTouch();
+        }
+    }
+
     public ControllerInputContext getControllerInputContext() {
         return inputContext;
     }
@@ -187,13 +211,13 @@ public class VirtualController {
 
         if (controllerHandler != null) {
             controllerHandler.reportOscState(
-                    inputContext.inputMap,
+                    macro.buttons(inputContext.inputMap),
                     inputContext.leftStickX,
                     inputContext.leftStickY,
                     inputContext.rightStickX,
                     inputContext.rightStickY,
-                    inputContext.leftTrigger,
-                    inputContext.rightTrigger
+                    macro.leftTrigger(inputContext.leftTrigger),
+                    macro.rightTrigger(inputContext.rightTrigger)
             );
         }
     }

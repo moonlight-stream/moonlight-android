@@ -152,6 +152,19 @@
             android:key="checkbox_show_onscreen_controls"
             android:summary="@string/summary_checkbox_show_onscreen_controls"
             android:title="@string/title_checkbox_show_onscreen_controls" />
+        <SwitchPreference
+            android:key="osc_enable_macro_button"
+            android:dependency="checkbox_show_onscreen_controls"
+            android:defaultValue="false"
+            android:title="@string/macro_enable" />
+        <com.limelight.preferences.MacroPreference
+            android:key="osc_macro_sequence"
+            android:dependency="osc_enable_macro_button"
+            android:title="@string/macro_configure"
+            android:dialogTitle="@string/macro_title"
+            android:summary="@string/macro_summary"
+            android:positiveButtonText="@string/macro_save"
+            android:negativeButtonText="@android:string/cancel" />
         <CheckBoxPreference
             android:key="checkbox_vibrate_osc"
             android:dependency="checkbox_show_onscreen_controls"

@@ -1,0 +1,15 @@
+<resources>
+    <string name="macro_enable">Enable M rapid-fire button</string>
+    <string name="macro_configure">Configure M rapid-fire sequence</string>
+    <string name="macro_title">M rapid-fire button</string>
+    <string name="macro_summary">Choose the buttons, hold times and pauses for M.</string>
+    <string name="macro_help">Hold M to repeat these steps in order. Release M to stop. M appears on the full on-screen gamepad.</string>
+    <string name="macro_step_number">Step %1$d</string>
+    <string name="macro_key">Gamepad button</string>
+    <string name="macro_hold">Hold (ms)</string>
+    <string name="macro_wait">Wait after release (ms)</string>
+    <string name="macro_add">Add step</string>
+    <string name="macro_remove">Remove</string>
+    <string name="macro_save">Save</string>
+    <string name="macro_time_range">Enter %1$d–%2$d ms</string>
+</resources>

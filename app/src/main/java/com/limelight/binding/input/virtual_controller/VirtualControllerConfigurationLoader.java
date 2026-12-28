@@ -204,6 +204,13 @@ public class VirtualControllerConfigurationLoader {
 
         if (!config.onlyL3R3)
         {
+            if (config.enableMacroButton) {
+                controller.addElement(new MacroButton(controller, context),
+                        screenScale(BUTTON_BASE_X - 2 * BUTTON_SIZE, height) + rightDisplacement,
+                        screenScale(BUTTON_BASE_Y + BUTTON_SIZE, height),
+                        screenScale(BUTTON_SIZE, height), screenScale(BUTTON_SIZE, height));
+            }
+
             controller.addElement(createDigitalPad(controller, context),
                     screenScale(DPAD_BASE_X, height),
                     screenScale(DPAD_BASE_Y, height),

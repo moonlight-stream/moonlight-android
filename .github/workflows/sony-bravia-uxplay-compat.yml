@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/sony-bravia-uxplay-decoder
+      - fix/sony-bravia-uxplay-decoder-upstream
   pull_request:
     branches:
       - master

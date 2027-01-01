@@ -43,9 +43,11 @@ import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.app.PictureInPictureUiState;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
@@ -61,6 +63,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
+import android.provider.Settings;
 import android.util.Rational;
 import android.view.Display;
 import android.view.InputDevice;
@@ -107,6 +110,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private static final int STYLUS_UP_DEAD_ZONE_DELAY = 150;
     private static final int STYLUS_UP_DEAD_ZONE_RADIUS = 50;
+
+    private static final String HUAWEI_STYLUS_DOUBLE_TAP = "com.huawei.stylus.action.BUTTON_DOUBLE_PRESSED";
+    private static final int HUAWEI_SWITCH_TO_ERASER = 0;
+    private BroadcastReceiver huaweiStylusReceiver;
+    private boolean eraserMode;
+    private boolean eraserForCurrentStroke;
 
     private static final int THREE_FINGER_TAP_THRESHOLD = 300;
 
@@ -761,6 +770,55 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         return true;
     }
 
+    // Huawei delivers M-Pencil double taps via a broadcast rather than a MotionEvent button.
+    // https://developer.huawei.com/consumer/cn/doc/connectivity-Guides/double-click-function-0000001166918053/
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
+    private void updateHuaweiStylusReceiver(boolean hasFocus) {
+        if (!hasFocus) {
+            if (huaweiStylusReceiver != null) {
+                unregisterReceiver(huaweiStylusReceiver);
+                huaweiStylusReceiver = null;
+            }
+            return;
+        }
+
+        if (huaweiStylusReceiver != null || !"HUAWEI".equalsIgnoreCase(Build.MANUFACTURER)) {
+            return;
+        }
+
+        try {
+            // Respect the system setting, including disabled and other shortcut modes.
+            if (Settings.Global.getInt(getContentResolver(), "double_click_switch_mode",
+                    HUAWEI_SWITCH_TO_ERASER) != HUAWEI_SWITCH_TO_ERASER) {
+                eraserMode = false;
+                return;
+            }
+
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (HUAWEI_STYLUS_DOUBLE_TAP.equals(intent.getAction()) && !isInitialStickyBroadcast() &&
+                            connected && grabbedInput && hasWindowFocus()) {
+                        eraserMode = !eraserMode;
+                    }
+                }
+            };
+
+            IntentFilter filter = new IntentFilter(HUAWEI_STYLUS_DOUBLE_TAP);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // The broadcast comes from Huawei's stylus service.
+                registerReceiver(receiver, filter, RECEIVER_EXPORTED);
+            }
+            else {
+                registerReceiver(receiver, filter);
+            }
+            huaweiStylusReceiver = receiver;
+        } catch (SecurityException e) {
+            eraserMode = false;
+            LimeLog.warning("Unable to enable Huawei stylus double taps: " + e);
+        }
+    }
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
@@ -772,6 +830,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         // With Android native pointer capture, capture is lost when focus is lost,
         // so it must be requested again when focus is regained.
         inputCaptureProvider.onWindowFocusChanged(hasFocus);
+        updateHuaweiStylusReceiver(hasFocus);
     }
 
     private boolean isRefreshRateEqualMatch(float refreshRate) {
@@ -1061,6 +1120,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onDestroy() {
+        updateHuaweiStylusReceiver(false);
         super.onDestroy();
 
         if (controllerHandler != null) {
@@ -1698,6 +1758,16 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     private boolean sendPenEventForPointer(View view, MotionEvent event, byte eventType, byte toolType, int pointerIndex) {
+        if (huaweiStylusReceiver != null && toolType == MoonBridge.LI_TOOL_TYPE_PEN) {
+            // A double tap during a stroke should only affect the next stroke.
+            if (eventType == MoonBridge.LI_TOUCH_EVENT_DOWN || eventType == MoonBridge.LI_TOUCH_EVENT_HOVER) {
+                eraserForCurrentStroke = eraserMode;
+            }
+            if (eraserForCurrentStroke) {
+                toolType = MoonBridge.LI_TOOL_TYPE_ERASER;
+            }
+        }
+
         byte penButtons = 0;
         if ((event.getButtonState() & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0) {
             penButtons |= MoonBridge.LI_PEN_BUTTON_PRIMARY;
